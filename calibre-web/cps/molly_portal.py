@@ -147,16 +147,10 @@ def get_book_display_title(book, calibre_db_session=None) -> str:
         return base
 
 
-_COVER_PALETTES = [
-    ("#1e3a5f", "#2c5282", "#e2e8f0"),  # Deep Navy
-    ("#1b4332", "#2d6a4f", "#d8f3dc"),  # Forest Green
-    ("#5c1f2e", "#802b40", "#fde2e4"),  # Burgundy
-    ("#2b4c59", "#3d6e80", "#e0fbfc"),  # Slate Teal
-    ("#5a3e1b", "#7f5539", "#faedcd"),  # Warm Ochre
-    ("#3c2a4d", "#5a3d73", "#ede7f6"),  # Plum
-    ("#2d3748", "#4a5568", "#edf2f7"),  # Charcoal
-    ("#6b3426", "#9c4a35", "#fbe9e7"),  # Terracotta
-]
+# Unified classic hardcover book palette (deep slate-blue cloth with warm ivory ink)
+_COVER_BG_START = "#2c3e50"
+_COVER_BG_END = "#34495e"
+_COVER_ACCENT = "#e8e0d0"
 
 
 def _wrap_cover_text(text: str, max_units: float = 11.0, max_lines: int = 4) -> list:
@@ -190,7 +184,7 @@ def render_svg_cover_response(title: str, author: str = "", seed_id: int = 0, la
     from html import escape
     from flask import Response
 
-    bg1, bg2, accent = _COVER_PALETTES[abs(int(seed_id or 0)) % len(_COVER_PALETTES)]
+    bg1, bg2, accent = _COVER_BG_START, _COVER_BG_END, _COVER_ACCENT
     lines = _wrap_cover_text(title, max_units=10.5, max_lines=4)
     font_size = 28 if len(lines) <= 2 else (24 if len(lines) == 3 else 21)
     line_height = int(font_size * 1.45)
