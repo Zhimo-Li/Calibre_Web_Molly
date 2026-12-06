@@ -4,10 +4,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     TZ=Asia/Shanghai
 
-# Install system dependencies (libmagic, imagemagick/wand, optional calibre CLI for ebook-convert)
+# Install system dependencies + calibre (for /usr/bin/ebook-convert format conversion)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libmagic1 \
     libmagickwand-dev \
+    calibre \
     tzdata \
     && rm -rf /var/lib/apt/lists/*
 

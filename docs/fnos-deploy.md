@@ -1,8 +1,12 @@
 # 飞牛 NAS（fnOS）部署指南
 
-## 1. 全量迁移清洗书库（首次运行）
+本镜像已内置 **Calibre `ebook-convert`（`/usr/bin/ebook-convert`）**，部署后即可在单书编辑页直接使用格式转换（`EPUB / MOBI / AZW3 / PDF / TXT` 互转）。
 
-当原始电子书目录可访问时（例如在飞牛 NAS 或挂载了电子书硬盘的 Linux 环境），运行：
+---
+
+## 第一步：全量迁移清洗书库（首次运行）
+
+在挂载了原始电子书的电脑或飞牛 NAS SSH 中，运行迁移脚本生成标准 Calibre 书库：
 
 ```bash
 python3 scripts/migrate_from_ebookdb.py \
@@ -12,23 +16,51 @@ python3 scripts/migrate_from_ebookdb.py \
   --link-mode copy
 ```
 
-- 迁移完成后，`/vol1/1000/ebooks_calibre` 下会生成标准的 Calibre `metadata.db`、全部 23,048 本上架书籍、自动提取的封面以及 `book_sets_seed.json`（664 套套书）。
-- 首次启动 `molly-main` 并配置书库路径为 `/books` 后，系统会自动将 `book_sets_seed.json` 导入套书表。
+迁移完成后，`/vol1/1000/ebooks_calibre` 会包含 `metadata.db`、全部 23,048 本上架书、自动提取的封面以及 `book_sets_seed.json`（664 套套书）。
 
-## 2. 飞牛 NAS Docker Compose 一键启动
+---
 
-1. 将整个 `Calibre_Web_Molly` 目录上传到飞牛 NAS（如 `/vol1/1000/docker/Calibre_Web_Molly`）。
-2. 编辑 `docker/docker-compose.yml`，将两个 `volumes` 路径修改为你的实际飞牛存储卷路径。
-3. 在飞牛「Docker → Compose」中新建项目，指向 `docker/docker-compose.yml` 并启动。
+## 第二步：部署到飞牛 NAS（三种方式任选其一）
 
-## 3. 访问与日常使用
+不需要必须通过 GitHub，你可以根据习惯选择下面最方便的一种：
+
+### 方式 A：直接拷贝源码到飞牛，用 Compose 本地构建（最直接、不依赖 GitHub）
+1. 通过 SMB 或飞牛文件管理，把整个 `Calibre_Web_Molly` 文件夹上传到飞牛，例如：
+   `/vol1/1000/docker/Calibre_Web_Molly`
+2. 打开 `docker/docker-compose.yml`，把两个服务的 `volumes` 路径改成你飞牛上的实际路径。
+3. 打开飞牛 **Docker → Compose → 新增项目**：
+   - 路径选择 `/vol1/1000/docker/Calibre_Web_Molly/docker`
+   - 使用已有的 `docker-compose.yml`
+   - 点击 **构建并启动**（首次构建约需 3~5 分钟下载依赖与 calibre，之后启动秒开）。
+
+### 方式 B：通过 GitHub 自动打包镜像（最适合以后经常改代码、一键更新）
+1. 在 GitHub 新建一个仓库（例如 `Calibre_Web_Molly`），把本地项目推送上去：
+   ```bash
+   git remote add origin https://github.com/<你的用户名>/Calibre_Web_Molly.git
+   git push -u origin master
+   ```
+2. 仓库已内置 `.github/workflows/docker-publish.yml`，每次 `git push` 会自动在 GitHub Actions 里打好镜像并发布到：
+   `ghcr.io/<你的用户名>/calibre-web-molly:latest`
+3. 在飞牛 Docker → Compose 中把 `build:` 换成 `image: ghcr.io/<你的用户名>/calibre-web-molly:latest`，以后只要在飞牛点「重新拉取镜像并更新」即可升级。
+
+### 方式 C：本地电脑打包成 `.tar` 传给飞牛（适合飞牛网络拉取慢的情况）
+1. 在本机 WSL 里构建并导出镜像：
+   ```bash
+   cd /home/richard/project/Calibre_Web_Molly
+   docker build -f docker/Dockerfile -t calibre-web-molly:latest .
+   docker save -o calibre-web-molly.tar calibre-web-molly:latest
+   ```
+2. 把 `calibre-web-molly.tar` 上传到飞牛，在飞牛 **Docker → 镜像 → 导入本地镜像**。
+3. 在 `docker-compose.yml` 中把 `build:` 注释掉，改为 `image: calibre-web-molly:latest` 启动即可。
+
+---
+
+## 第三步：首次初始化与访问
 
 - **主馆 / 管理端**：`http://<飞牛IP>:8083`
-  - 默认管理员账号：`admin` / `admin123`（首次登录后请立即修改密码，并将书库位置设为 `/books`）。
-  - 首页默认将套书折叠为单张套书封面卡片，顶部可一键切换“折叠 / 展开分册”。
-  - 左侧进入 **「套书合集」** 可浏览、新建、编辑、排序、解散套书。
-  - 左侧进入 **「人工分级工作台」** 可按分类、套书、关键词批量将书籍设为 `儿童` / `全年龄` / `成人`。
-  - 上传外部新书时自动解析标准 Meta，默认分级为 `未分级`（不会泄露到儿童端口）。
+  - 默认账号：`admin` / `admin123`（首次登录后请修改密码）。
+  - 书库目录填写：`/books`。
+  - 格式转换器路径（管理 → 基本配置 → 外部程序路径）：填写 `/usr/bin/ebook-convert`。
+  - 首次打开后会自动将 `/books/book_sets_seed.json` 导入套书表。
 - **儿童专属馆**：`http://<飞牛IP>:8084`
-  - 后端 SQL 层强制过滤，**仅展示 `儿童` 与 `全年龄` 书籍及对应套书分册**。
-  - 自动隐藏所有编辑、上传、删除、后台管理入口，且书库以 `:ro` 只读方式挂载，安全防误操作。
+  - 无需登录即可浏览与在线阅读，SQL 层强隔离仅展示 `儿童` 与 `全年龄` 书籍，且以 `:ro` 只读挂载书库。
