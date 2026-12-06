@@ -415,12 +415,31 @@ def render_books_list(data, sort_param, book_id, page):
     else:
         website = data or "newest"
         from .booksets import is_collapse_sets_enabled, get_bookset_collapse_context
-        db_filter = True
+        from .categories_mgr import get_books_category_bar, get_group_tag_names
+        cat_group = (request.args.get("cat_group") or "").strip()
+        cat_tag = (request.args.get("cat_tag") or "").strip()
+        filters = []
         rep_map = {}
+        hidden_ids = set()
         if is_collapse_sets_enabled():
             hidden_ids, rep_map = get_bookset_collapse_context(calibre_db.session)
             if hidden_ids:
-                db_filter = db.Books.id.notin_(hidden_ids)
+                filters.append(db.Books.id.notin_(hidden_ids))
+        if cat_tag:
+            filters.append(db.Books.tags.any(db.Tags.name == cat_tag))
+        elif cat_group:
+            g_tags = get_group_tag_names(cat_group, calibre_db.session)
+            if g_tags:
+                filters.append(db.Books.tags.any(db.Tags.name.in_(g_tags)))
+            else:
+                filters.append(db.Books.id == -1)
+        db_filter = and_(*filters) if filters else True
+        cat_bar = get_books_category_bar(
+            calibre_db.session,
+            active_group=cat_group,
+            active_tag=cat_tag,
+            hidden_book_ids=hidden_ids if hidden_ids else None,
+        )
         entries, random, pagination = calibre_db.fill_indexpage(page, 0, db.Books, db_filter, order[0],
                                                                 True, config.config_read_column,
                                                                 db.books_series_link,
@@ -428,6 +447,8 @@ def render_books_list(data, sort_param, book_id, page):
                                                                 db.Series)
         return render_title_template('index.html', random=random, entries=entries, pagination=pagination,
                                      bookset_map=rep_map,
+                                     cat_bar=cat_bar,
+                                     cat_bar_endpoint='web.index',
                                      title=_("Books"), page=website, order=order[1])
 
 

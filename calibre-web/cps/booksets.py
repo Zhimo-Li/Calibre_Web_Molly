@@ -244,7 +244,10 @@ def toggle_collapse():
 @login_required_if_no_ano
 def list_booksets():
     maybe_import_seed_booksets()
+    from .categories_mgr import get_booksets_category_bar
     q = (request.args.get("q") or "").strip()
+    cat_group = (request.args.get("cat_group") or "").strip()
+    cat_tag = (request.args.get("cat_tag") or "").strip()
     page = max(1, request.args.get("page", 1, type=int))
     per_page = config.config_books_per_page or 30
 
@@ -278,8 +281,25 @@ def list_booksets():
                 "set": bs,
                 "count": len(mids),
                 "rep_book_id": mids[0] if mids else None,
+                "member_ids": mids,
             }
         )
+
+    cat_bar, set_to_groups, set_to_tags = get_booksets_category_bar(
+        calibre_db.session,
+        visible_sets,
+        active_group=cat_group,
+        active_tag=cat_tag,
+    )
+
+    if cat_tag:
+        visible_sets = [
+            item for item in visible_sets if cat_tag in set_to_tags.get(item["set"].id, ())
+        ]
+    elif cat_group:
+        visible_sets = [
+            item for item in visible_sets if cat_group in set_to_groups.get(item["set"].id, ())
+        ]
 
     total = len(visible_sets)
     start = (page - 1) * per_page
@@ -291,6 +311,8 @@ def list_booksets():
         sets=page_items,
         pagination=pagination,
         query=q,
+        cat_bar=cat_bar,
+        cat_bar_endpoint="booksets.list_booksets",
         title="套书合集",
         page="booksets",
     )

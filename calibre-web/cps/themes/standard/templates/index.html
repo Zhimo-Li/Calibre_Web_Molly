@@ -64,7 +64,8 @@
 </div>
 {% endif %}
 <div class="discover load-more">
-  <h2 class="{{title}} mb-3">{{title}}</h2>
+  {% include theme("_category_tabs.html") %}
+  <h2 class="{{title}} mb-3">{{title}}{% if cat_bar and cat_bar.active_tag %} · {{ cat_bar.active_tag }}{% elif cat_bar and cat_bar.active_group %} · {{ cat_bar.active_group }}{% endif %}</h2>
    {% if page != 'discover' %}
     <div class="filterheader d-none d-md-block mb-3">
     {% if page == 'hot' %}

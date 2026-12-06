@@ -41,6 +41,7 @@ def run_main_portal_tests():
     app = create_app()
     from cps.web import web
     from cps.booksets import booksets, maybe_import_seed_booksets
+    from cps.categories_mgr import catmgr
     from cps.editbooks import editbook
     from cps.shelf import shelf
     from cps.about import about
@@ -53,6 +54,7 @@ def run_main_portal_tests():
     app.config["WTF_CSRF_ENABLED"] = False
     app.register_blueprint(web)
     app.register_blueprint(booksets)
+    app.register_blueprint(catmgr)
     app.register_blueprint(editbook)
     app.register_blueprint(shelf)
     app.register_blueprint(about)
@@ -78,12 +80,19 @@ def run_main_portal_tests():
         resp = client.post("/login", data={"username": "admin", "password": "admin123"}, follow_redirects=True)
         assert resp.status_code == 200, f"Login failed: {resp.status_code}"
 
-        # Homepage (collapsed by default)
+        # Homepage (collapsed by default) + two-level category tabs
         r_home = client.get("/")
         assert r_home.status_code == 200, f"Homepage failed: {r_home.status_code}"
         body = r_home.data.decode("utf-8")
         assert "套书已折叠" in body, "Collapse toggle missing on homepage"
-        print("[MAIN] Homepage default collapsed view OK", flush=True)
+        assert "molly-cat-bar" in body, "Top category bar missing on homepage"
+        r_cat = client.get("/?cat_group=小说")
+        assert r_cat.status_code == 200
+        assert "全部小说" in r_cat.data.decode("utf-8")
+        r_catmgr = client.get("/categories-manager")
+        assert r_catmgr.status_code == 200
+        assert "二级分类标签归属" in r_catmgr.data.decode("utf-8")
+        print("[MAIN] Homepage collapsed view + two-level category tabs + category manager OK", flush=True)
 
         # Booksets list
         r_sets = client.get("/booksets")
@@ -166,6 +175,7 @@ def run_kids_portal_tests():
     app = create_app()
     from cps.web import web
     from cps.booksets import booksets
+    from cps.categories_mgr import catmgr
     from cps.editbooks import editbook
     from cps.shelf import shelf
     from cps.about import about
@@ -178,6 +188,7 @@ def run_kids_portal_tests():
     app.config["WTF_CSRF_ENABLED"] = False
     app.register_blueprint(web)
     app.register_blueprint(booksets)
+    app.register_blueprint(catmgr)
     app.register_blueprint(editbook)
     app.register_blueprint(shelf)
     app.register_blueprint(about)

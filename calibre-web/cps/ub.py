@@ -563,6 +563,30 @@ class BookSetItem(Base):
         return "<BookSetItem(set={0}, book={1})>".format(self.set_id, self.book_id)
 
 
+class CategoryGroup(Base):
+    __tablename__ = 'category_groups'
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String, nullable=False, unique=True)
+    sort_order = Column(Integer, default=0)
+    mappings = relationship(
+        'CategoryMapping',
+        backref='group',
+        cascade='all, delete-orphan',
+        order_by='CategoryMapping.sort_order, CategoryMapping.tag_name',
+    )
+
+
+class CategoryMapping(Base):
+    __tablename__ = 'category_mappings'
+
+    id = Column(Integer, primary_key=True)
+    group_id = Column(Integer, ForeignKey('category_groups.id', ondelete='CASCADE'), nullable=False, index=True)
+    tag_name = Column(String, nullable=False, unique=True, index=True)
+    display_name = Column(String, default='')
+    sort_order = Column(Integer, default=0)
+
+
 # Baseclass representing allowed domains for registration
 class Registration(Base):
     __tablename__ = 'registration'

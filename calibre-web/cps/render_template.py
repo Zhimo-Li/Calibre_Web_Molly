@@ -69,6 +69,10 @@ def get_sidebar_config(kwargs=None):
                         "id": "audience_manager", "visibility": constants.SIDEBAR_RECENT, 'public': False,
                         "page": "audience_manager", "no_param": True,
                         "show_text": "人工分级工作台", "config_show": False})
+        sidebar.append({"glyph": "bi-diagram-3", "text": "分类管理", "link": 'catmgr.manage_categories',
+                        "id": "categories_manager", "visibility": constants.SIDEBAR_RECENT, 'public': False,
+                        "page": "categories_manager", "no_param": True,
+                        "show_text": "分类管理", "config_show": False})
     sidebar.append({"glyph": "bi-fire", "text": _('Hot Books'), "link": 'web.books_list', "id": "hot",
                     "visibility": constants.SIDEBAR_HOT, 'public': True, "page": "hot",
                     "show_text": _('Show Hot Books'), "config_show": True})

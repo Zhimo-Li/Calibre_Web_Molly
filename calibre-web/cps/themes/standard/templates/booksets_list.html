@@ -47,7 +47,7 @@
 <div class="discover">
   <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
     <h2 class="mb-0">
-      <i class="bi bi-collection me-2"></i>{{ title }}
+      <i class="bi bi-collection me-2"></i>{{ title }}{% if cat_bar and cat_bar.active_tag %} · {{ cat_bar.active_tag }}{% elif cat_bar and cat_bar.active_group %} · {{ cat_bar.active_group }}{% endif %}
       <span class="badge bg-secondary fs-6 align-middle">{{ pagination.total_count }} 套</span>
     </h2>
     <div class="d-flex gap-2 align-items-center">
@@ -62,6 +62,8 @@
       {% endif %}
     </div>
   </div>
+
+  {% include theme("_category_tabs.html") %}
 
   {% if sets %}
   <div class="row display-flex row-cols-2 row-cols-md-4 row-cols-lg-6 g-3">

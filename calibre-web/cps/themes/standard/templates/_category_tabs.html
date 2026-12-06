@@ -1,0 +1,37 @@
+{% if cat_bar and cat_bar.groups %}
+<div class="molly-cat-bar card p-2 mb-3">
+  <div class="d-flex flex-wrap align-items-center gap-1">
+    <a href="{{ url_for(cat_bar_endpoint) }}"
+       class="btn btn-sm {% if not cat_bar.active_group and not cat_bar.active_tag %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+      全部
+    </a>
+    {% for g in cat_bar.groups %}
+    <a href="{{ url_for(cat_bar_endpoint, cat_group=g.name) }}"
+       class="btn btn-sm {% if cat_bar.active_group == g.name %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+      {{ g.name }} <span class="opacity-75 small">({{ g.count }})</span>
+    </a>
+    {% endfor %}
+    {% if not is_kids_mode and current_user.role_edit() %}
+    <a href="{{ url_for('catmgr.manage_categories') }}" class="btn btn-sm btn-link text-decoration-none ms-auto" title="编辑一级/二级分类">
+      <i class="bi bi-sliders"></i> 管理分类
+    </a>
+    {% endif %}
+  </div>
+
+  {% if cat_bar.active_group and cat_bar.sub_tags %}
+  <div class="d-flex flex-wrap align-items-center gap-1 mt-2 pt-2 border-top">
+    <span class="small text-muted me-1">{{ cat_bar.active_group }}：</span>
+    <a href="{{ url_for(cat_bar_endpoint, cat_group=cat_bar.active_group) }}"
+       class="btn btn-sm py-0 {% if not cat_bar.active_tag %}btn-info text-white{% else %}btn-outline-info{% endif %}">
+      全部{{ cat_bar.active_group }}
+    </a>
+    {% for st in cat_bar.sub_tags %}
+    <a href="{{ url_for(cat_bar_endpoint, cat_group=cat_bar.active_group, cat_tag=st.tag) }}"
+       class="btn btn-sm py-0 {% if cat_bar.active_tag == st.tag %}btn-info text-white{% else %}btn-outline-info{% endif %}">
+      {{ st.label }} <span class="opacity-75 small">({{ st.count }})</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endif %}
