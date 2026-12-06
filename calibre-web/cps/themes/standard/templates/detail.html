@@ -148,6 +148,13 @@
                     </p>
                 </div>
             {% endif %}
+            {% if book_set %}
+                <p class="mb-2">
+                    <a href="{{ url_for('booksets.show_bookset', set_id=book_set.id) }}" class="badge bg-primary text-decoration-none fs-6">
+                        <i class="bi bi-layers-fill"></i> 所属套书：《{{ book_set.name }}》（共 {{ book_set_count }} 册{% if book_set_item and book_set_item.vol_label %} · {{ book_set_item.vol_label }}{% endif %}）
+                    </a>
+                </p>
+            {% endif %}
             {% if entry.series|length > 0 %}
                 <p>{{ _("Book %(index)s of %(range)s", index=entry.series_index|formatfloat(2), range=(url_for('web.books_list', data='series', sort_param='stored', book_id=entry.series[0].id)|escapedlink(entry.series[0].name))|safe) }}</p>
 

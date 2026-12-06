@@ -414,12 +414,20 @@ def render_books_list(data, sort_param, book_id, page):
         return render_adv_search_results(term, offset, order, config.config_books_per_page)
     else:
         website = data or "newest"
-        entries, random, pagination = calibre_db.fill_indexpage(page, 0, db.Books, True, order[0],
+        from .booksets import is_collapse_sets_enabled, get_bookset_collapse_context
+        db_filter = True
+        rep_map = {}
+        if is_collapse_sets_enabled():
+            hidden_ids, rep_map = get_bookset_collapse_context(calibre_db.session)
+            if hidden_ids:
+                db_filter = db.Books.id.notin_(hidden_ids)
+        entries, random, pagination = calibre_db.fill_indexpage(page, 0, db.Books, db_filter, order[0],
                                                                 True, config.config_read_column,
                                                                 db.books_series_link,
                                                                 db.Books.id == db.books_series_link.c.book,
                                                                 db.Series)
         return render_title_template('index.html', random=random, entries=entries, pagination=pagination,
+                                     bookset_map=rep_map,
                                      title=_("Books"), page=website, order=order[1])
 
 
@@ -1675,12 +1683,18 @@ def show_book(book_id):
             if media_format.format.lower() in constants.EXTENSIONS_AUDIO:
                 entry.audio_entries.append(media_format.format.lower())
 
+        from .booksets import get_book_set_info_for_book
+        book_set, book_set_item, book_set_count = get_book_set_info_for_book(book_id)
+
         return render_title_template('detail.html',
                                      entry=entry,
                                      cc=cc,
                                      is_xhr=request.headers.get('X-Requested-With') == 'XMLHttpRequest',
                                      title=entry.title,
                                      books_shelfs=book_in_shelves,
+                                     book_set=book_set,
+                                     book_set_item=book_set_item,
+                                     book_set_count=book_set_count,
                                      page="book")
     else:
         log.debug("Selected book is unavailable. File does not exist or is not accessible")

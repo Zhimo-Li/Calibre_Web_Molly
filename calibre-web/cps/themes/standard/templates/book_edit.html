@@ -215,6 +215,37 @@
         {% endfor %}
       {% endif %}
 
+    <div class="card p-3 my-3">
+      <h5 class="mb-3"><i class="bi bi-layers-fill me-1"></i>所属套书设置</h5>
+      <div class="row g-2">
+        <div class="col-12 col-md-6">
+          <label for="bookset_id" class="form-label">选择已有套书</label>
+          <select name="bookset_id" id="bookset_id" class="form-select">
+            <option value="">-- 不属于任何套书 --</option>
+            {% for bs in all_booksets %}
+            <option value="{{ bs.id }}" {% if current_bookset and current_bookset.id == bs.id %}selected{% endif %}>
+              {{ bs.name }}{% if bs.author %}（{{ bs.author }}）{% endif %}
+            </option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-12 col-md-6">
+          <label for="new_bookset_name" class="form-label">或输入新套书名（自动新建并加入）</label>
+          <input type="text" name="new_bookset_name" id="new_bookset_name" class="form-control" placeholder="留空则使用左侧选择">
+        </div>
+        <div class="col-6 col-md-4">
+          <label for="bookset_sort_order" class="form-label">分册序号</label>
+          <input type="number" name="bookset_sort_order" id="bookset_sort_order" class="form-control"
+                 value="{{ current_bookset_item.sort_order if current_bookset_item else '' }}" placeholder="自动递增">
+        </div>
+        <div class="col-6 col-md-8">
+          <label for="bookset_vol_label" class="form-label">分册标签（可选）</label>
+          <input type="text" name="bookset_vol_label" id="bookset_vol_label" class="form-control"
+                 value="{{ current_bookset_item.vol_label if current_bookset_item else '' }}" placeholder="如：第一册 / 上卷">
+        </div>
+      </div>
+    </div>
+
     <div class="checkbox">
       <label>
         <input name="detail_view" type="checkbox" checked> {{_('View Book on Save')}}

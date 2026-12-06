@@ -1,0 +1,680 @@
+# -*- coding: utf-8 -*-
+"""
+Book Sets (套书) & Audience Rating Workbench (人工分级工作台) Blueprint
+for Calibre_Web_Molly.
+"""
+
+import json
+import os
+import uuid
+from flask import (
+    Blueprint,
+    abort,
+    flash,
+    jsonify,
+    redirect,
+    request,
+    send_from_directory,
+    session as flask_session,
+    url_for,
+)
+from sqlalchemy import func
+from werkzeug.utils import secure_filename
+
+from . import calibre_db, config, db, logger, ub
+from .cw_login import current_user
+from .helper import get_book_cover
+from .molly_portal import (
+    ALL_AUDIENCES,
+    KIDS_ALLOWED_AUDIENCES,
+    get_audience_column,
+    get_book_audience_value,
+    get_kids_sql_filter,
+    is_book_allowed_in_portal,
+    is_kids_mode,
+    set_books_audience,
+)
+from .pagination import Pagination
+from .render_template import render_title_template
+from .usermanagement import login_required_if_no_ano
+
+log = logger.create()
+booksets = Blueprint("booksets", __name__)
+
+
+def _covers_dir() -> str:
+    base = os.path.dirname(ub.app_DB_path or ".")
+    path = os.path.join(base, "bookset_covers")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _require_edit_permission():
+    if is_kids_mode() or not current_user.is_authenticated or not current_user.role_edit():
+        abort(403)
+
+
+def maybe_import_seed_booksets() -> int:
+    """Auto-import book_sets_seed.json from Calibre library dir if book_sets is empty."""
+    if is_kids_mode():
+        return 0
+    try:
+        existing = ub.session.query(ub.BookSet).count()
+        if existing > 0:
+            return 0
+        lib_dir = config.config_calibre_dir
+        if not lib_dir:
+            return 0
+        seed_path = os.path.join(lib_dir, "book_sets_seed.json")
+        if not os.path.isfile(seed_path):
+            return 0
+        with open(seed_path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        imported = 0
+        for entry in data:
+            bs = ub.BookSet(
+                name=entry.get("name", "未命名套书"),
+                author=entry.get("author", ""),
+                description=entry.get("description", ""),
+                cover_path="",
+            )
+            ub.session.add(bs)
+            ub.session.flush()
+            for idx, m in enumerate(entry.get("members", []), 1):
+                ub.session.add(
+                    ub.BookSetItem(
+                        set_id=bs.id,
+                        book_id=int(m["book_id"]),
+                        sort_order=int(m.get("sort_order", idx)),
+                        vol_label=m.get("vol_label", ""),
+                    )
+                )
+            imported += 1
+        ub.session.commit()
+        log.info("Auto-imported %d book sets from %s", imported, seed_path)
+        return imported
+    except Exception as ex:
+        ub.session.rollback()
+        log.error("Failed auto-importing book_sets_seed.json: %s", ex)
+        return 0
+
+
+def is_collapse_sets_enabled() -> bool:
+    """Default True per user preference; can be toggled via ?collapse_sets=0/1."""
+    arg = request.args.get("collapse_sets")
+    if arg in ("0", "false", "False"):
+        flask_session["collapse_sets"] = False
+    elif arg in ("1", "true", "True"):
+        flask_session["collapse_sets"] = True
+    return bool(flask_session.get("collapse_sets", True))
+
+
+def get_bookset_collapse_context(calibre_session):
+    """
+    Compute:
+      - hidden_book_ids: set of book IDs to exclude from flat book listing (non-representative set members)
+      - rep_book_to_set: dict[rep_book_id -> {id, name, author, count, cover_url}]
+    Respects kids portal filtering automatically.
+    """
+    maybe_import_seed_booksets()
+    all_sets = ub.session.query(ub.BookSet).all()
+    if not all_sets:
+        return set(), {}
+
+    # If in kids mode, gather allowed book IDs once for fast in-memory filtering
+    allowed_ids = None
+    if is_kids_mode() and calibre_session is not None:
+        kids_filter = get_kids_sql_filter(calibre_session)
+        allowed_ids = {
+            r[0]
+            for r in calibre_session.query(db.Books.id).filter(kids_filter).all()
+        }
+
+    hidden_ids = set()
+    rep_map = {}
+    for bs in all_sets:
+        members = [
+            item.book_id
+            for item in bs.items
+            if allowed_ids is None or item.book_id in allowed_ids
+        ]
+        if not members:
+            continue
+        rep_id = members[0]
+        for bid in members[1:]:
+            hidden_ids.add(bid)
+        rep_map[rep_id] = {
+            "id": bs.id,
+            "name": bs.name,
+            "author": bs.author or "",
+            "count": len(members),
+            "rep_book_id": rep_id,
+        }
+    return hidden_ids, rep_map
+
+
+def get_book_set_info_for_book(book_id: int):
+    """Return (BookSet, BookSetItem, total_visible_count) for a single book, or (None, None, 0)."""
+    maybe_import_seed_booksets()
+    item = (
+        ub.session.query(ub.BookSetItem)
+        .filter(ub.BookSetItem.book_id == book_id)
+        .first()
+    )
+    if not item or not item.book_set:
+        return None, None, 0
+    bs = item.book_set
+    if is_kids_mode():
+        kids_filter = get_kids_sql_filter(calibre_db.session)
+        member_ids = [i.book_id for i in bs.items]
+        cnt = (
+            calibre_db.session.query(db.Books.id)
+            .filter(db.Books.id.in_(member_ids), kids_filter)
+            .count()
+        )
+    else:
+        cnt = len(bs.items)
+    return bs, item, cnt
+
+
+def update_book_set_membership(
+    book_id: int,
+    set_id_raw: str,
+    new_set_name: str = "",
+    vol_label: str = "",
+    sort_order_raw: str = "",
+) -> None:
+    """Update a single book's book_set membership from the book edit form."""
+    if is_kids_mode():
+        return
+    new_set_name = (new_set_name or "").strip()
+    vol_label = (vol_label or "").strip()
+    try:
+        sort_order = int(sort_order_raw) if str(sort_order_raw).strip() else None
+    except ValueError:
+        sort_order = None
+
+    # Remove existing membership(s) for this book
+    ub.session.query(ub.BookSetItem).filter(ub.BookSetItem.book_id == book_id).delete()
+
+    target_set_id = None
+    if new_set_name:
+        book = calibre_db.session.query(db.Books).filter(db.Books.id == book_id).first()
+        author_str = ", ".join(a.name for a in book.authors) if book and book.authors else ""
+        bs = ub.BookSet(name=new_set_name, author=author_str, description="", cover_path="")
+        ub.session.add(bs)
+        ub.session.flush()
+        target_set_id = bs.id
+    elif set_id_raw and str(set_id_raw).isdigit():
+        target_set_id = int(set_id_raw)
+
+    if target_set_id:
+        if sort_order is None:
+            max_order = (
+                ub.session.query(func.max(ub.BookSetItem.sort_order))
+                .filter(ub.BookSetItem.set_id == target_set_id)
+                .scalar()
+            )
+            sort_order = (max_order or 0) + 1
+        ub.session.add(
+            ub.BookSetItem(
+                set_id=target_set_id,
+                book_id=book_id,
+                sort_order=sort_order,
+                vol_label=vol_label,
+            )
+        )
+    ub.session.commit()
+
+
+# ---------------------------------------------------------------------------
+# Routes: Book Sets
+# ---------------------------------------------------------------------------
+
+@booksets.route("/booksets/toggle-collapse")
+@login_required_if_no_ano
+def toggle_collapse():
+    current = bool(flask_session.get("collapse_sets", True))
+    flask_session["collapse_sets"] = not current
+    next_url = request.args.get("next") or request.referrer or url_for("web.index")
+    return redirect(next_url)
+
+
+@booksets.route("/booksets")
+@login_required_if_no_ano
+def list_booksets():
+    maybe_import_seed_booksets()
+    q = (request.args.get("q") or "").strip()
+    page = max(1, request.args.get("page", 1, type=int))
+    per_page = config.config_books_per_page or 30
+
+    query = ub.session.query(ub.BookSet)
+    if q:
+        like = f"%{q}%"
+        query = query.filter(
+            (ub.BookSet.name.ilike(like)) | (ub.BookSet.author.ilike(like))
+        )
+    all_sets = query.order_by(ub.BookSet.name.asc()).all()
+
+    allowed_ids = None
+    if is_kids_mode():
+        kids_filter = get_kids_sql_filter(calibre_db.session)
+        allowed_ids = {
+            r[0]
+            for r in calibre_db.session.query(db.Books.id).filter(kids_filter).all()
+        }
+
+    visible_sets = []
+    for bs in all_sets:
+        mids = [
+            i.book_id
+            for i in bs.items
+            if allowed_ids is None or i.book_id in allowed_ids
+        ]
+        if is_kids_mode() and not mids:
+            continue
+        visible_sets.append(
+            {
+                "set": bs,
+                "count": len(mids),
+                "rep_book_id": mids[0] if mids else None,
+            }
+        )
+
+    total = len(visible_sets)
+    start = (page - 1) * per_page
+    page_items = visible_sets[start : start + per_page]
+    pagination = Pagination(page, per_page, total)
+
+    return render_title_template(
+        "booksets_list.html",
+        sets=page_items,
+        pagination=pagination,
+        query=q,
+        title="套书合集",
+        page="booksets",
+    )
+
+
+@booksets.route("/bookset/<int:set_id>")
+@login_required_if_no_ano
+def show_bookset(set_id):
+    bs = ub.session.query(ub.BookSet).filter(ub.BookSet.id == set_id).first()
+    if not bs:
+        abort(404)
+
+    items = list(bs.items)
+    member_ids = [i.book_id for i in items]
+    books_by_id = {}
+    if member_ids:
+        q = calibre_db.session.query(db.Books).filter(
+            db.Books.id.in_(member_ids),
+            calibre_db.common_filters(),
+        )
+        for b in q.all():
+            books_by_id[b.id] = b
+
+    aud_col = get_audience_column(calibre_db.session)
+    aud_col_id = aud_col.id if aud_col else None
+
+    ordered_books = []
+    for it in items:
+        b = books_by_id.get(it.book_id)
+        if b is not None:
+            ordered_books.append(
+                {
+                    "item": it,
+                    "book": b,
+                    "audience": get_book_audience_value(b, aud_col_id),
+                }
+            )
+
+    if is_kids_mode() and not ordered_books:
+        abort(404)
+
+    return render_title_template(
+        "bookset_detail.html",
+        bookset=bs,
+        volumes=ordered_books,
+        audiences=ALL_AUDIENCES,
+        title=f"套书：{bs.name}",
+        page="booksets",
+    )
+
+
+@booksets.route("/bookset/<int:set_id>/cover")
+@login_required_if_no_ano
+def get_bookset_cover(set_id):
+    bs = ub.session.query(ub.BookSet).filter(ub.BookSet.id == set_id).first()
+    if not bs:
+        abort(404)
+
+    # 1. Custom uploaded cover file
+    if bs.cover_path and not bs.cover_path.startswith("book:"):
+        full = os.path.join(_covers_dir(), bs.cover_path)
+        if os.path.isfile(full):
+            return send_from_directory(_covers_dir(), bs.cover_path)
+
+    # 2. Cover linked to specific member book
+    if bs.cover_path and bs.cover_path.startswith("book:"):
+        try:
+            bid = int(bs.cover_path.split(":", 1)[1])
+            return get_book_cover(bid)
+        except Exception:
+            pass
+
+    # 3. Fallback to first member book cover
+    if bs.items:
+        return get_book_cover(bs.items[0].book_id)
+
+    return send_from_directory(
+        os.path.join(os.path.dirname(__file__), "static"),
+        "generic_cover.jpg",
+    )
+
+
+@booksets.route("/bookset/create", methods=["GET", "POST"])
+@login_required_if_no_ano
+def create_bookset():
+    _require_edit_permission()
+    if request.method == "POST":
+        name = (request.form.get("name") or "").strip()
+        if not name:
+            flash("套书名称不能为空", category="error")
+            return redirect(url_for("booksets.create_bookset"))
+        bs = ub.BookSet(
+            name=name,
+            author=(request.form.get("author") or "").strip(),
+            description=(request.form.get("description") or "").strip(),
+            cover_path="",
+        )
+        cover_file = request.files.get("cover_file")
+        if cover_file and cover_file.filename:
+            ext = os.path.splitext(secure_filename(cover_file.filename))[1].lower() or ".jpg"
+            fname = f"set_{uuid.uuid4().hex}{ext}"
+            cover_file.save(os.path.join(_covers_dir(), fname))
+            bs.cover_path = fname
+        ub.session.add(bs)
+        ub.session.commit()
+        flash(f"已创建套书《{bs.name}》", category="success")
+        return redirect(url_for("booksets.edit_bookset", set_id=bs.id))
+
+    return render_title_template(
+        "bookset_edit.html",
+        bookset=None,
+        volumes=[],
+        title="新建套书",
+        page="booksets",
+    )
+
+
+@booksets.route("/bookset/<int:set_id>/edit", methods=["GET", "POST"])
+@login_required_if_no_ano
+def edit_bookset(set_id):
+    _require_edit_permission()
+    bs = ub.session.query(ub.BookSet).filter(ub.BookSet.id == set_id).first()
+    if not bs:
+        abort(404)
+
+    if request.method == "POST":
+        action = request.form.get("action", "save_meta")
+        if action == "save_meta":
+            name = (request.form.get("name") or "").strip()
+            if name:
+                bs.name = name
+            bs.author = (request.form.get("author") or "").strip()
+            bs.description = (request.form.get("description") or "").strip()
+
+            cover_book_id = (request.form.get("cover_book_id") or "").strip()
+            cover_file = request.files.get("cover_file")
+            if cover_file and cover_file.filename:
+                ext = os.path.splitext(secure_filename(cover_file.filename))[1].lower() or ".jpg"
+                fname = f"set_{bs.id}_{uuid.uuid4().hex[:8]}{ext}"
+                cover_file.save(os.path.join(_covers_dir(), fname))
+                bs.cover_path = fname
+            elif cover_book_id.isdigit():
+                bs.cover_path = f"book:{cover_book_id}"
+
+            # Update sort orders and labels
+            for item in bs.items:
+                so = request.form.get(f"sort_order_{item.id}")
+                vl = request.form.get(f"vol_label_{item.id}")
+                if so is not None and so.strip().isdigit():
+                    item.sort_order = int(so.strip())
+                if vl is not None:
+                    item.vol_label = vl.strip()
+
+            ub.session.commit()
+            flash("套书信息已保存", category="success")
+        elif action == "add_books":
+            raw_ids = request.form.getlist("add_book_ids")
+            max_order = (
+                ub.session.query(func.max(ub.BookSetItem.sort_order))
+                .filter(ub.BookSetItem.set_id == bs.id)
+                .scalar()
+                or 0
+            )
+            existing_ids = {i.book_id for i in bs.items}
+            added = 0
+            for rid in raw_ids:
+                if rid.isdigit():
+                    bid = int(rid)
+                    if bid not in existing_ids:
+                        max_order += 1
+                        ub.session.add(
+                            ub.BookSetItem(set_id=bs.id, book_id=bid, sort_order=max_order)
+                        )
+                        existing_ids.add(bid)
+                        added += 1
+            ub.session.commit()
+            flash(f"已添加 {added} 本分册到套书", category="success")
+        elif action == "remove_item":
+            item_id = request.form.get("item_id", type=int)
+            if item_id:
+                ub.session.query(ub.BookSetItem).filter(
+                    ub.BookSetItem.id == item_id, ub.BookSetItem.set_id == bs.id
+                ).delete()
+                ub.session.commit()
+                flash("已移出分册（电子书文件已保留）", category="success")
+
+        return redirect(url_for("booksets.edit_bookset", set_id=bs.id))
+
+    member_ids = [i.book_id for i in bs.items]
+    books_by_id = {}
+    if member_ids:
+        for b in calibre_db.session.query(db.Books).filter(db.Books.id.in_(member_ids)).all():
+            books_by_id[b.id] = b
+    volumes = [
+        {"item": it, "book": books_by_id[it.book_id]}
+        for it in bs.items
+        if it.book_id in books_by_id
+    ]
+    return render_title_template(
+        "bookset_edit.html",
+        bookset=bs,
+        volumes=volumes,
+        title=f"编辑套书：{bs.name}",
+        page="booksets",
+    )
+
+
+@booksets.route("/bookset/<int:set_id>/delete", methods=["POST"])
+@login_required_if_no_ano
+def delete_bookset(set_id):
+    _require_edit_permission()
+    bs = ub.session.query(ub.BookSet).filter(ub.BookSet.id == set_id).first()
+    if not bs:
+        abort(404)
+    name = bs.name
+    ub.session.delete(bs)
+    ub.session.commit()
+    flash(f"已解散套书《{name}》（所有单书文件均已保留）", category="success")
+    return redirect(url_for("booksets.list_booksets"))
+
+
+@booksets.route("/bookset/<int:set_id>/set-audience", methods=["POST"])
+@login_required_if_no_ano
+def set_bookset_audience(set_id):
+    _require_edit_permission()
+    bs = ub.session.query(ub.BookSet).filter(ub.BookSet.id == set_id).first()
+    if not bs:
+        abort(404)
+    rating = (request.form.get("audience") or "").strip()
+    if rating not in ALL_AUDIENCES:
+        flash("无效的分级选项", category="error")
+        return redirect(url_for("booksets.show_bookset", set_id=set_id))
+    member_ids = [i.book_id for i in bs.items]
+    updated = set_books_audience(calibre_db.session, member_ids, rating)
+    flash(f"已将《{bs.name}》下 {updated} 本分册的分级统一设为「{rating}」", category="success")
+    return redirect(url_for("booksets.show_bookset", set_id=set_id))
+
+
+@booksets.route("/booksets/api/search-books")
+@login_required_if_no_ano
+def api_search_books():
+    _require_edit_permission()
+    q = (request.args.get("q") or "").strip()
+    if not q:
+        return jsonify([])
+    like = f"%{q}%"
+    books = (
+        calibre_db.session.query(db.Books)
+        .filter(
+            (db.Books.title.ilike(like)) | (db.Books.author_sort.ilike(like))
+        )
+        .limit(30)
+        .all()
+    )
+    return jsonify(
+        [
+            {
+                "id": b.id,
+                "title": b.title,
+                "author": ", ".join(a.name for a in b.authors),
+            }
+            for b in books
+        ]
+    )
+
+
+# ---------------------------------------------------------------------------
+# Routes: Audience Rating Workbench (人工分级工作台)
+# ---------------------------------------------------------------------------
+
+@booksets.route("/audience-manager")
+@login_required_if_no_ano
+def audience_manager():
+    _require_edit_permission()
+    aud_col = get_audience_column(calibre_db.session)
+    aud_col_id = aud_col.id if aud_col else None
+
+    filter_aud = (request.args.get("audience") or "").strip()
+    filter_tag = (request.args.get("tag") or "").strip()
+    filter_set_id = request.args.get("set_id", type=int)
+    q = (request.args.get("q") or "").strip()
+    page = max(1, request.args.get("page", 1, type=int))
+    per_page = 50
+
+    query = calibre_db.session.query(db.Books)
+    if filter_aud and aud_col_id:
+        cc_cls = db.cc_classes.get(aud_col_id)
+        attr = getattr(db.Books, f"custom_column_{aud_col_id}", None)
+        if cc_cls is not None and attr is not None:
+            if filter_aud == "未分级":
+                query = query.filter(
+                    (~attr.any()) | (attr.any(cc_cls.value == "未分级"))
+                )
+            else:
+                query = query.filter(attr.any(cc_cls.value == filter_aud))
+
+    if filter_tag:
+        query = query.filter(db.Books.tags.any(db.Tags.name == filter_tag))
+
+    if filter_set_id:
+        set_book_ids = [
+            r[0]
+            for r in ub.session.query(ub.BookSetItem.book_id)
+            .filter(ub.BookSetItem.set_id == filter_set_id)
+            .all()
+        ]
+        if set_book_ids:
+            query = query.filter(db.Books.id.in_(set_book_ids))
+        else:
+            query = query.filter(db.Books.id == -1)
+
+    if q:
+        like = f"%{q}%"
+        query = query.filter(
+            (db.Books.title.ilike(like)) | (db.Books.author_sort.ilike(like))
+        )
+
+    total = query.count()
+    books = (
+        query.order_by(db.Books.id.asc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+    pagination = Pagination(page, per_page, total)
+
+    # Map book_id -> set name
+    book_ids_on_page = [b.id for b in books]
+    set_map = {}
+    if book_ids_on_page:
+        for item in (
+            ub.session.query(ub.BookSetItem)
+            .filter(ub.BookSetItem.book_id.in_(book_ids_on_page))
+            .all()
+        ):
+            if item.book_set:
+                set_map[item.book_id] = item.book_set
+
+    rows = [
+        {
+            "book": b,
+            "audience": get_book_audience_value(b, aud_col_id),
+            "bookset": set_map.get(b.id),
+        }
+        for b in books
+    ]
+
+    all_tags = [
+        r[0]
+        for r in calibre_db.session.query(db.Tags.name).order_by(db.Tags.name.asc()).all()
+    ]
+    all_sets = ub.session.query(ub.BookSet).order_by(ub.BookSet.name.asc()).all()
+
+    return render_title_template(
+        "audience_manager.html",
+        rows=rows,
+        pagination=pagination,
+        total=total,
+        audiences=ALL_AUDIENCES,
+        all_tags=all_tags,
+        all_sets=all_sets,
+        filter_aud=filter_aud,
+        filter_tag=filter_tag,
+        filter_set_id=filter_set_id,
+        query=q,
+        title="人工分级工作台",
+        page="audience_manager",
+    )
+
+
+@booksets.route("/audience-manager/batch", methods=["POST"])
+@login_required_if_no_ano
+def audience_manager_batch():
+    _require_edit_permission()
+    target_audience = (request.form.get("target_audience") or "").strip()
+    raw_ids = request.form.getlist("book_ids")
+    book_ids = [int(x) for x in raw_ids if str(x).isdigit()]
+
+    if target_audience not in ALL_AUDIENCES:
+        flash("请选择有效的目标分级", category="error")
+    elif not book_ids:
+        flash("请至少勾选一本书", category="error")
+    else:
+        updated = set_books_audience(calibre_db.session, book_ids, target_audience)
+        flash(f"已批量将 {updated} 本书的分级设为「{target_audience}」", category="success")
+
+    return redirect(request.referrer or url_for("booksets.audience_manager"))

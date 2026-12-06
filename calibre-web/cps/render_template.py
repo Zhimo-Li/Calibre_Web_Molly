@@ -60,6 +60,15 @@ def get_sidebar_config(kwargs=None):
     sidebar.append({"glyph": "bi-book", "text": _('Books'), "link": 'web.index', "id": "new",
                     "visibility": constants.SIDEBAR_RECENT, 'public': True, "page": "root",
                     "show_text": _('Show recent books'), "config_show":False})
+    sidebar.append({"glyph": "bi-collection", "text": "套书合集", "link": 'booksets.list_booksets', "id": "booksets",
+                    "visibility": constants.SIDEBAR_RECENT, 'public': True, "page": "booksets", "no_param": True,
+                    "show_text": "显示套书合集", "config_show": False})
+    from .molly_portal import is_kids_mode
+    if not is_kids_mode() and current_user.role_edit():
+        sidebar.append({"glyph": "bi-shield-check", "text": "人工分级工作台", "link": 'booksets.audience_manager',
+                        "id": "audience_manager", "visibility": constants.SIDEBAR_RECENT, 'public': False,
+                        "page": "audience_manager", "no_param": True,
+                        "show_text": "人工分级工作台", "config_show": False})
     sidebar.append({"glyph": "bi-fire", "text": _('Hot Books'), "link": 'web.books_list', "id": "hot",
                     "visibility": constants.SIDEBAR_HOT, 'public': True, "page": "hot",
                     "show_text": _('Show Hot Books'), "config_show": True})
@@ -128,9 +137,18 @@ def get_sidebar_config(kwargs=None):
 # Returns the template for rendering and includes the instance name
 def render_title_template(*args, **kwargs):
     sidebar, simple = get_sidebar_config(kwargs)
+    from .molly_portal import is_kids_mode
+    from .booksets import is_collapse_sets_enabled
+    kids_mode = is_kids_mode()
+    instance_name = config.config_calibre_web_title
+    if kids_mode and "儿童" not in instance_name:
+        instance_name = f"{instance_name}（儿童馆）"
+    kwargs.setdefault("is_kids_mode", kids_mode)
+    kwargs.setdefault("collapse_sets_enabled", is_collapse_sets_enabled())
+    kwargs.setdefault("bookset_map", {})
     try:
         return themed_render(args[0],
-                             instance=config.config_calibre_web_title,
+                             instance=instance_name,
                              sidebar=sidebar,
                              simple=simple,
                              accept=config.config_upload_formats.split(','),

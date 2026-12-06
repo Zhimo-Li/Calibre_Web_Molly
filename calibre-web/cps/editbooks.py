@@ -763,6 +763,15 @@ def do_edit_book(book_id, upload_formats=None):
 
         calibre_db.session.merge(book)
         calibre_db.session.commit()
+        if "bookset_id" in to_save or "new_bookset_name" in to_save:
+            from .booksets import update_book_set_membership
+            update_book_set_membership(
+                book.id,
+                to_save.get("bookset_id", ""),
+                to_save.get("new_bookset_name", ""),
+                to_save.get("bookset_vol_label", ""),
+                to_save.get("bookset_sort_order", ""),
+            )
         if config.config_use_google_drive:
             gdriveutils.updateGdriveCalibreFromLocal()
         if edit_error is not True and title_author_error is not True and cover_upload_success is not False:
@@ -1228,11 +1237,17 @@ def render_edit_book(book_id):
                 allowed_conversion_formats.remove(file.format.lower())
     if kepub_possible:
         allowed_conversion_formats.append('kepub')
+    from .booksets import get_book_set_info_for_book
+    current_bookset, current_bookset_item, _ = get_book_set_info_for_book(book_id)
+    all_booksets = ub.session.query(ub.BookSet).order_by(ub.BookSet.name.asc()).all()
     return render_title_template('book_edit.html', book=book, authors=author_names, cc=cc,
                                  title=_("edit metadata"), page="editbook",
                                  conversion_formats=allowed_conversion_formats,
                                  config=config,
-                                 source_formats=valid_source_formats)
+                                 source_formats=valid_source_formats,
+                                 all_booksets=all_booksets,
+                                 current_bookset=current_bookset,
+                                 current_bookset_item=current_bookset_item)
 
 
 def edit_book_ratings(to_save, book):

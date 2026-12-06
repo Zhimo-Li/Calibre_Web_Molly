@@ -1,0 +1,93 @@
+{% extends theme("layout.html") %}
+{% block body %}
+<style>
+  .bookset-card-cover {
+    position: relative;
+    display: block;
+    margin-top: 6px;
+  }
+  .bookset-card-cover::before,
+  .bookset-card-cover::after {
+    content: "";
+    position: absolute;
+    left: 6px;
+    right: -4px;
+    top: -5px;
+    bottom: 5px;
+    border-radius: 4px;
+    background: rgba(128, 128, 128, 0.25);
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    z-index: 0;
+  }
+  .bookset-card-cover::after {
+    left: 11px;
+    right: -8px;
+    top: -9px;
+    bottom: 9px;
+    background: rgba(128, 128, 128, 0.15);
+  }
+  .bookset-card-cover img {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    aspect-ratio: 2/3;
+    object-fit: cover;
+    border-radius: 4px;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.22);
+  }
+  .bookset-count-badge {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    z-index: 2;
+    font-size: 0.78rem;
+  }
+</style>
+
+<div class="discover">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h2 class="mb-0">
+      <i class="bi bi-collection me-2"></i>{{ title }}
+      <span class="badge bg-secondary fs-6 align-middle">{{ pagination.total_count }} 套</span>
+    </h2>
+    <div class="d-flex gap-2 align-items-center">
+      <form method="get" action="{{ url_for('booksets.list_booksets') }}" class="d-flex gap-1">
+        <input type="text" name="q" value="{{ query }}" class="form-control form-control-sm" placeholder="搜索套书名/作者...">
+        <button type="submit" class="btn btn-outline-primary btn-sm">搜索</button>
+      </form>
+      {% if not is_kids_mode and current_user.role_edit() %}
+      <a href="{{ url_for('booksets.create_bookset') }}" class="btn btn-primary btn-sm">
+        <i class="bi bi-plus-lg"></i> 新建套书
+      </a>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if sets %}
+  <div class="row display-flex row-cols-2 row-cols-md-4 row-cols-lg-6 g-3">
+    {% for entry in sets %}
+    <div class="col book session">
+      <div class="cover mb-2">
+        <a href="{{ url_for('booksets.show_bookset', set_id=entry.set.id) }}" class="bookset-card-cover" title="{{ entry.set.name }}">
+          <img src="{{ url_for('booksets.get_bookset_cover', set_id=entry.set.id) }}" alt="{{ entry.set.name }}" loading="lazy">
+          <span class="badge bg-primary rounded-pill bookset-count-badge">
+            <i class="bi bi-layers-fill"></i> 共 {{ entry.count }} 册
+          </span>
+        </a>
+      </div>
+      <div class="meta">
+        <a href="{{ url_for('booksets.show_bookset', set_id=entry.set.id) }}">
+          <p class="title mb-1 fw-semibold" title="{{ entry.set.name }}">{{ entry.set.name|shortentitle }}</p>
+        </a>
+        {% if entry.set.author %}
+        <p class="author mb-1 text-muted small">{{ entry.set.author|shortentitle(30) }}</p>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="alert alert-info">暂无符合条件的套书。</div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,119 @@
+{% extends theme("layout.html") %}
+{% block body %}
+<div class="container-fluid px-0">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+    <h2 class="mb-0">
+      <i class="bi bi-shield-check me-2"></i>人工分级工作台
+      <span class="badge bg-secondary fs-6 align-middle">共 {{ total }} 本</span>
+    </h2>
+    <span class="text-muted small">
+      说明：儿童端口（8084）仅展示 <strong>儿童</strong> 与 <strong>全年龄</strong> 书籍；<strong>未分级</strong> 与 <strong>成人</strong> 仅主端口可见。
+    </span>
+  </div>
+
+  <form method="get" action="{{ url_for('booksets.audience_manager') }}" class="card p-3 mb-3">
+    <div class="row g-2 align-items-end">
+      <div class="col-6 col-md-2">
+        <label class="form-label small mb-1">当前分级</label>
+        <select name="audience" class="form-select form-select-sm">
+          <option value="">全部</option>
+          {% for a in audiences %}
+          <option value="{{ a }}" {% if filter_aud == a %}selected{% endif %}>{{ a }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label small mb-1">分类标签</label>
+        <select name="tag" class="form-select form-select-sm">
+          <option value="">全部分类</option>
+          {% for t in all_tags %}
+          <option value="{{ t }}" {% if filter_tag == t %}selected{% endif %}>{{ t }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label small mb-1">所属套书</label>
+        <select name="set_id" class="form-select form-select-sm">
+          <option value="">全部套书</option>
+          {% for s in all_sets %}
+          <option value="{{ s.id }}" {% if filter_set_id == s.id %}selected{% endif %}>{{ s.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label small mb-1">关键词</label>
+        <input type="text" name="q" value="{{ query }}" class="form-control form-control-sm" placeholder="书名/作者...">
+      </div>
+      <div class="col-12 col-md-1">
+        <button type="submit" class="btn btn-primary btn-sm w-100">筛选</button>
+      </div>
+    </div>
+  </form>
+
+  <form method="post" action="{{ url_for('booksets.audience_manager_batch') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+      <span class="small fw-semibold">将勾选书籍批量设为：</span>
+      {% for a in audiences %}
+      <button type="submit" name="target_audience" value="{{ a }}"
+              class="btn btn-sm {% if a == '儿童' %}btn-success{% elif a == '全年龄' %}btn-info{% elif a == '成人' %}btn-danger{% else %}btn-outline-secondary{% endif %}">
+        {{ a }}
+      </button>
+      {% endfor %}
+    </div>
+
+    <div class="table-responsive">
+      <table class="table table-hover table-sm align-middle">
+        <thead>
+          <tr>
+            <th style="width: 36px;">
+              <input type="checkbox" class="form-check-input" id="checkAllBooks"
+                     onclick="document.querySelectorAll('.book-aud-cb').forEach(cb => cb.checked = this.checked)">
+            </th>
+            <th style="width: 70px;">ID</th>
+            <th>书名</th>
+            <th>作者</th>
+            <th>分类</th>
+            <th>所属套书</th>
+            <th style="width: 100px;">当前分级</th>
+            <th style="width: 80px;">编辑</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in rows %}
+          <tr>
+            <td><input type="checkbox" class="form-check-input book-aud-cb" name="book_ids" value="{{ r.book.id }}"></td>
+            <td class="text-muted small">{{ r.book.id }}</td>
+            <td><a href="{{ url_for('web.show_book', book_id=r.book.id) }}">{{ r.book.title }}</a></td>
+            <td class="small text-muted">
+              {% for a in r.book.authors %}{% if not loop.first %}, {% endif %}{{ a.name }}{% endfor %}
+            </td>
+            <td class="small">
+              {% for t in r.book.tags %}<span class="badge bg-light text-dark border">{{ t.name }}</span> {% endfor %}
+            </td>
+            <td class="small">
+              {% if r.bookset %}
+              <a href="{{ url_for('booksets.show_bookset', set_id=r.bookset.id) }}" class="badge bg-primary text-decoration-none">
+                {{ r.bookset.name }}
+              </a>
+              {% else %}
+              <span class="text-muted">—</span>
+              {% endif %}
+            </td>
+            <td>
+              <span class="badge {% if r.audience == '儿童' %}bg-success{% elif r.audience == '全年龄' %}bg-info{% elif r.audience == '成人' %}bg-danger{% else %}bg-secondary{% endif %}">
+                {{ r.audience }}
+              </span>
+            </td>
+            <td>
+              <a href="{{ url_for('edit-book.show_edit_book', book_id=r.book.id) }}" class="btn btn-outline-secondary btn-sm py-0">编辑</a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </form>
+</div>
+{% endblock %}

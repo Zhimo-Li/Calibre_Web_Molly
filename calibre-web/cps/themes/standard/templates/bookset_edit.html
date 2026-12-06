@@ -1,0 +1,169 @@
+{% extends theme("layout.html") %}
+{% block body %}
+<div class="container-fluid px-0">
+  <div class="mb-3 d-flex justify-content-between align-items-center">
+    <h2 class="mb-0">{{ title }}</h2>
+    <div>
+      {% if bookset %}
+      <a href="{{ url_for('booksets.show_bookset', set_id=bookset.id) }}" class="btn btn-outline-secondary btn-sm">返回套书详情</a>
+      {% else %}
+      <a href="{{ url_for('booksets.list_booksets') }}" class="btn btn-outline-secondary btn-sm">返回套书列表</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <form method="post" enctype="multipart/form-data"
+        action="{{ url_for('booksets.edit_bookset', set_id=bookset.id) if bookset else url_for('booksets.create_bookset') }}"
+        class="card p-3 mb-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="save_meta">
+
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label">套书名称 *</label>
+        <input type="text" name="name" class="form-control" required value="{{ bookset.name if bookset else '' }}">
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label">套书作者</label>
+        <input type="text" name="author" class="form-control" value="{{ bookset.author if bookset else '' }}">
+      </div>
+      <div class="col-12">
+        <label class="form-label">套书简介 / 备注</label>
+        <textarea name="description" class="form-control" rows="3">{{ bookset.description if bookset else '' }}</textarea>
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label">上传自定义套书封面（可选）</label>
+        <input type="file" name="cover_file" class="form-control" accept=".jpg,.jpeg,.png,.webp">
+      </div>
+      {% if bookset and volumes %}
+      <div class="col-12 col-md-6">
+        <label class="form-label">或指定某分册封面作为套书封面</label>
+        <select name="cover_book_id" class="form-select">
+          <option value="">-- 保持当前封面 / 默认首册 --</option>
+          {% for vol in volumes %}
+          <option value="{{ vol.book.id }}" {% if bookset.cover_path == 'book:' ~ vol.book.id %}selected{% endif %}>
+            #{{ vol.item.sort_order }} {{ vol.book.title }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+    </div>
+
+    {% if bookset and volumes %}
+    <hr class="my-4">
+    <h5>分册排序与标签（修改后点击下方「保存套书信息」）</h5>
+    <div class="table-responsive">
+      <table class="table table-sm align-middle">
+        <thead>
+          <tr>
+            <th style="width: 90px;">序号</th>
+            <th style="width: 180px;">分册标签</th>
+            <th>书名</th>
+            <th>作者</th>
+            <th style="width: 110px;">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for vol in volumes %}
+          <tr>
+            <td>
+              <input type="number" name="sort_order_{{ vol.item.id }}" value="{{ vol.item.sort_order }}" class="form-control form-control-sm">
+            </td>
+            <td>
+              <input type="text" name="vol_label_{{ vol.item.id }}" value="{{ vol.item.vol_label }}" placeholder="如：第一册" class="form-control form-control-sm">
+            </td>
+            <td>
+              <a href="{{ url_for('web.show_book', book_id=vol.book.id) }}">{{ vol.book.title }}</a>
+            </td>
+            <td class="small text-muted">
+              {% for a in vol.book.authors %}{% if not loop.first %}, {% endif %}{{ a.name }}{% endfor %}
+            </td>
+            <td>
+              <button type="button" class="btn btn-outline-danger btn-sm"
+                      onclick="removeSetItem({{ vol.item.id }})">移出</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    <div class="mt-3">
+      <button type="submit" class="btn btn-primary">
+        <i class="bi bi-check-lg"></i> {{ '保存套书信息' if bookset else '创建套书' }}
+      </button>
+    </div>
+  </form>
+
+  {% if bookset %}
+  <form id="removeItemForm" method="post" action="{{ url_for('booksets.edit_bookset', set_id=bookset.id) }}" class="d-none">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="remove_item">
+    <input type="hidden" name="item_id" id="removeItemIdInput" value="">
+  </form>
+
+  <div class="card p-3">
+    <h5 class="mb-3"><i class="bi bi-plus-circle me-1"></i>搜索并添加分册到本套书</h5>
+    <div class="input-group mb-3" style="max-width: 520px;">
+      <input type="text" id="bookSearchInput" class="form-control" placeholder="输入书名或作者关键词...">
+      <button type="button" class="btn btn-outline-primary" id="bookSearchBtn">搜索书籍</button>
+    </div>
+    <form method="post" action="{{ url_for('booksets.edit_bookset', set_id=bookset.id) }}" id="addBooksForm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="add_books">
+      <div id="bookSearchResults" class="mb-3"></div>
+      <button type="submit" class="btn btn-success btn-sm d-none" id="submitAddBooksBtn">
+        <i class="bi bi-plus-lg"></i> 添加所选分册
+      </button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+
+<script>
+function removeSetItem(itemId) {
+  if (!confirm('确认将此书移出套书？（不会删除书本文件）')) return;
+  document.getElementById('removeItemIdInput').value = itemId;
+  document.getElementById('removeItemForm').submit();
+}
+
+(function() {
+  var btn = document.getElementById('bookSearchBtn');
+  var input = document.getElementById('bookSearchInput');
+  if (!btn || !input) return;
+
+  function doSearch() {
+    var q = input.value.trim();
+    if (!q) return;
+    fetch("{{ url_for('booksets.api_search_books') }}?q=" + encodeURIComponent(q))
+      .then(function(r) { return r.json(); })
+      .then(function(items) {
+        var box = document.getElementById('bookSearchResults');
+        var submitBtn = document.getElementById('submitAddBooksBtn');
+        if (!items.length) {
+          box.innerHTML = '<div class="text-muted small">未找到匹配书籍</div>';
+          submitBtn.classList.add('d-none');
+          return;
+        }
+        var html = '<div class="list-group">';
+        items.forEach(function(b) {
+          html += '<label class="list-group-item d-flex align-items-center gap-2">' +
+            '<input class="form-check-input mt-0" type="checkbox" name="add_book_ids" value="' + b.id + '">' +
+            '<span><strong>' + b.title + '</strong> <small class="text-muted">(' + (b.author || '佚名') + ')</small></span>' +
+            '</label>';
+        });
+        html += '</div>';
+        box.innerHTML = html;
+        submitBtn.classList.remove('d-none');
+      });
+  }
+
+  btn.addEventListener('click', doSearch);
+  input.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') { e.preventDefault(); doSearch(); }
+  });
+})();
+</script>
+{% endblock %}

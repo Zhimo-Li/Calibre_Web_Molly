@@ -813,8 +813,11 @@ class CalibreDB:
         else:
             pos_content_cc_filter = true()
             neg_content_cc_filter = false()
+        from .molly_portal import get_kids_sql_filter
+        kids_portal_filter = get_kids_sql_filter(self.session)
         return and_(lang_filter, pos_content_tags_filter, ~neg_content_tags_filter,
-                    pos_content_cc_filter, ~neg_content_cc_filter, archived_filter)
+                    pos_content_cc_filter, ~neg_content_cc_filter, archived_filter,
+                    kids_portal_filter)
 
     def generate_linked_query(self, config_read_column, database):
         if not config_read_column:

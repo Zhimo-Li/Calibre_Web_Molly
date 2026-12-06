@@ -84,11 +84,40 @@
       <a data-bs-toggle="tooltip" title="{{_('Sort descending according to series index')}}" id="series_desc" class="btn btn-primary btn-sm{% if order == "seriesdesc" %} active{% endif%}" href="{{url_for('web.books_list', data=page, book_id=id, sort_param='seriesdesc')}}"><i class="bi bi-sort-down-alt"></i></a>
       {% endif %}
     {% endif %}
+      <a class="btn btn-sm ms-2 {% if collapse_sets_enabled %}btn-success{% else %}btn-outline-secondary{% endif %}"
+         href="{{ url_for('booksets.toggle_collapse', next=request.full_path) }}"
+         title="切换套书折叠/展开分册显示">
+        <i class="bi bi-layers-fill"></i>
+        {% if collapse_sets_enabled %}套书已折叠（点击展开）{% else %}已展开分册（点击折叠）{% endif %}
+      </a>
     </div>
    {% endif %}
   <div class="row display-flex row-cols-2 row-cols-md-4 row-cols-lg-6 g-3">
     {% if entries[0] %}
     {% for entry in entries %}
+    {% set bset = bookset_map.get(entry.Books.id) if bookset_map else None %}
+    {% if bset %}
+    <div class="col book session" id="books">
+      <div class="cover mb-2">
+          <a href="{{ url_for('booksets.show_bookset', set_id=bset.id) }}" title="套书：{{ bset.name }}（共 {{ bset.count }} 册）">
+            <span class="img d-block position-relative" style="box-shadow: 4px -4px 0 rgba(128,128,128,0.35), 8px -8px 0 rgba(128,128,128,0.18); border-radius: 4px;">
+              <img src="{{ url_for('booksets.get_bookset_cover', set_id=bset.id) }}" alt="{{ bset.name }}" loading="lazy" style="width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:4px;">
+              <span class="badge bg-primary rounded-pill position-absolute bottom-0 end-0 m-1">
+                <i class="bi bi-layers-fill"></i> 套书 · {{ bset.count }} 册
+              </span>
+            </span>
+          </a>
+      </div>
+      <div class="meta">
+        <a href="{{ url_for('booksets.show_bookset', set_id=bset.id) }}">
+          <p title="{{ bset.name }}" class="title mb-1 fw-semibold">{{ bset.name|shortentitle }}</p>
+        </a>
+        {% if bset.author %}
+        <p class="author mb-1 text-muted small">{{ bset.author|shortentitle(30) }}</p>
+        {% endif %}
+      </div>
+    </div>
+    {% else %}
     <div class="col book session" id="books">
       <div class="cover mb-2">
           <a href="{{ url_for('web.show_book', book_id=entry.Books.id) }}" {% if simple==false %}data-bs-toggle="modal" data-bs-target="#bookDetailsModal" data-remote="false"{% endif %}>
@@ -149,6 +178,7 @@
         {% endif %}
       </div>
     </div>
+    {% endif %}
     {% endfor %}
   {% endif %}
   </div>

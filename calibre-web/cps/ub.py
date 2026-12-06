@@ -146,15 +146,24 @@ class UserBase:
         return constants.has_flag(self.role, role_flag)
 
     def role_admin(self):
+        from .molly_portal import is_kids_mode
+        if is_kids_mode():
+            return False
         return self._has_role(constants.ROLE_ADMIN)
 
     def role_download(self):
         return self._has_role(constants.ROLE_DOWNLOAD)
 
     def role_upload(self):
+        from .molly_portal import is_kids_mode
+        if is_kids_mode():
+            return False
         return self._has_role(constants.ROLE_UPLOAD)
 
     def role_edit(self):
+        from .molly_portal import is_kids_mode
+        if is_kids_mode():
+            return False
         return self._has_role(constants.ROLE_EDIT)
 
     def role_passwd(self):
@@ -164,9 +173,15 @@ class UserBase:
         return self._has_role(constants.ROLE_ANONYMOUS)
 
     def role_edit_shelfs(self):
+        from .molly_portal import is_kids_mode
+        if is_kids_mode():
+            return False
         return self._has_role(constants.ROLE_EDIT_SHELFS)
 
     def role_delete_books(self):
+        from .molly_portal import is_kids_mode
+        if is_kids_mode():
+            return False
         return self._has_role(constants.ROLE_DELETE_BOOKS)
 
     def role_viewer(self):
@@ -513,6 +528,41 @@ class Downloads(Base):
         return '<Download %r' % self.book_id
 
 
+class BookSet(Base):
+    __tablename__ = 'book_sets'
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String, nullable=False)
+    author = Column(String, default='')
+    description = Column(String, default='')
+    cover_path = Column(String, default='')
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc),
+                        onupdate=lambda: datetime.now(timezone.utc))
+    items = relationship(
+        'BookSetItem',
+        backref='book_set',
+        cascade='all, delete-orphan',
+        order_by='BookSetItem.sort_order, BookSetItem.id',
+    )
+
+    def __repr__(self):
+        return "<BookSet({0}, {1})>".format(self.id, self.name)
+
+
+class BookSetItem(Base):
+    __tablename__ = 'book_set_items'
+
+    id = Column(Integer, primary_key=True)
+    set_id = Column(Integer, ForeignKey('book_sets.id', ondelete='CASCADE'), nullable=False, index=True)
+    book_id = Column(Integer, nullable=False, index=True)
+    sort_order = Column(Integer, default=0)
+    vol_label = Column(String, default='')
+
+    def __repr__(self):
+        return "<BookSetItem(set={0}, book={1})>".format(self.set_id, self.book_id)
+
+
 # Baseclass representing allowed domains for registration
 class Registration(Base):
     __tablename__ = 'registration'
@@ -706,6 +756,18 @@ def init_db(app_db_path):
 
     app_DB_path = app_db_path
     engine = create_engine('sqlite:///{0}'.format(app_db_path), echo=False)
+
+    @event.listens_for(engine, "connect")
+    def _set_sqlite_pragma(dbapi_connection, connection_record):
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA busy_timeout=5000")
+            cursor.execute("PRAGMA foreign_keys=ON")
+        except Exception:
+            pass
+        finally:
+            cursor.close()
 
     Session = scoped_session(sessionmaker())
     Session.configure(bind=engine)

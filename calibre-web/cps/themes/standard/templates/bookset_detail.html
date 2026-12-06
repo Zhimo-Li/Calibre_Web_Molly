@@ -1,0 +1,108 @@
+{% import 'image.html' as image %}
+{% extends theme("layout.html") %}
+{% block body %}
+<div class="container-fluid px-0">
+  <div class="mb-3">
+    <a href="{{ url_for('booksets.list_booksets') }}" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-arrow-left"></i> 返回套书列表
+    </a>
+  </div>
+
+  <div class="row g-4 mb-4 align-items-start">
+    <div class="col-12 col-sm-4 col-md-3">
+      <img src="{{ url_for('booksets.get_bookset_cover', set_id=bookset.id) }}"
+           alt="{{ bookset.name }}"
+           class="img-fluid rounded shadow"
+           style="width: 100%; max-width: 260px; aspect-ratio: 2/3; object-fit: cover;">
+    </div>
+    <div class="col-12 col-sm-8 col-md-9">
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <span class="badge bg-primary"><i class="bi bi-layers-fill"></i> 套书</span>
+        <span class="badge bg-secondary">共 {{ volumes|length }} 册</span>
+      </div>
+      <h2 class="mb-2">{{ bookset.name }}</h2>
+      {% if bookset.author %}
+      <p class="text-muted mb-2"><strong>作者：</strong>{{ bookset.author }}</p>
+      {% endif %}
+      {% if bookset.description %}
+      <p class="mb-3">{{ bookset.description }}</p>
+      {% endif %}
+
+      {% if not is_kids_mode and current_user.role_edit() %}
+      <div class="d-flex flex-wrap gap-2 mt-3 align-items-center">
+        <a href="{{ url_for('booksets.edit_bookset', set_id=bookset.id) }}" class="btn btn-primary btn-sm">
+          <i class="bi bi-pencil-square"></i> 编辑套书 / 管理分册
+        </a>
+
+        <form method="post" action="{{ url_for('booksets.set_bookset_audience', set_id=bookset.id) }}" class="d-inline-flex gap-1 align-items-center">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <select name="audience" class="form-select form-select-sm" style="width: auto;">
+            {% for aud in audiences %}
+            <option value="{{ aud }}">{{ aud }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="btn btn-outline-success btn-sm">整套一键分级</button>
+        </form>
+
+        <form method="post" action="{{ url_for('booksets.delete_bookset', set_id=bookset.id) }}"
+              onsubmit="return confirm('确认解散套书《{{ bookset.name }}》吗？仅解除套书分组，不会删除任何电子书文件。');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-outline-danger btn-sm">
+            <i class="bi bi-trash"></i> 解散套书
+          </button>
+        </form>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <hr>
+  <h4 class="mb-3"><i class="bi bi-book-half me-2"></i>分册目录（{{ volumes|length }} 册）</h4>
+
+  {% if volumes %}
+  <div class="row display-flex row-cols-2 row-cols-md-4 row-cols-lg-6 g-3">
+    {% for vol in volumes %}
+    <div class="col book session">
+      <div class="cover mb-2">
+        <a href="{{ url_for('web.show_book', book_id=vol.book.id) }}">
+          <span class="img d-block position-relative" title="{{ vol.book.title }}">
+            {{ image.book_cover(vol.book) }}
+            <span class="badge bg-dark bg-opacity-75 position-absolute top-0 start-0 m-1">
+              #{{ vol.item.sort_order }}{% if vol.item.vol_label %} · {{ vol.item.vol_label }}{% endif %}
+            </span>
+          </span>
+        </a>
+      </div>
+      <div class="meta">
+        <a href="{{ url_for('web.show_book', book_id=vol.book.id) }}">
+          <p class="title mb-1" title="{{ vol.book.title }}">{{ vol.book.title|shortentitle }}</p>
+        </a>
+        <p class="author mb-1 small text-muted">
+          {% for author in vol.book.authors %}
+            {% if not loop.first %}&amp; {% endif %}{{ author.name }}
+          {% endfor %}
+        </p>
+        <div class="d-flex flex-wrap gap-1 mt-1">
+          {% if not is_kids_mode %}
+          <span class="badge {% if vol.audience == '儿童' %}bg-success{% elif vol.audience == '全年龄' %}bg-info{% elif vol.audience == '成人' %}bg-danger{% else %}bg-secondary{% endif %}">
+            {{ vol.audience }}
+          </span>
+          {% endif %}
+          {% for fmt in vol.book.data %}
+            {% if fmt.format.lower() in ('epub', 'pdf', 'txt') %}
+            <a href="{{ url_for('web.read_book', book_id=vol.book.id, book_format=fmt.format.lower()) }}"
+               target="_blank" class="badge bg-primary text-decoration-none">
+              <i class="bi bi-book"></i> 在线阅读
+            </a>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="alert alert-warning">该套书当前暂无可显示的分册。</div>
+  {% endif %}
+</div>
+{% endblock %}
