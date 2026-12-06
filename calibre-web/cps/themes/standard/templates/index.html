@@ -102,9 +102,6 @@
           <a href="{{ url_for('booksets.show_bookset', set_id=bset.id) }}" title="套书：{{ bset.name }}（共 {{ bset.count }} 册）">
             <span class="img d-block position-relative" style="box-shadow: 4px -4px 0 rgba(128,128,128,0.35), 8px -8px 0 rgba(128,128,128,0.18); border-radius: 4px;">
               <img src="{{ url_for('booksets.get_bookset_cover', set_id=bset.id) }}" alt="{{ bset.name }}" loading="lazy" style="width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:4px;">
-              <span class="badge bg-primary rounded-pill position-absolute bottom-0 end-0 m-1">
-                <i class="bi bi-layers-fill"></i> 套书 · {{ bset.count }} 册
-              </span>
             </span>
           </a>
       </div>
@@ -115,6 +112,7 @@
         {% if bset.author %}
         <p class="author mb-1 text-muted small">{{ bset.author|shortentitle(30) }}</p>
         {% endif %}
+        <p class="mb-0 text-primary small">套书 · 共 {{ bset.count }} 册</p>
       </div>
     </div>
     {% else %}

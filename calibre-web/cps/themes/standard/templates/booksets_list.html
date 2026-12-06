@@ -70,9 +70,6 @@
       <div class="cover mb-2">
         <a href="{{ url_for('booksets.show_bookset', set_id=entry.set.id) }}" class="bookset-card-cover" title="{{ entry.set.name }}">
           <img src="{{ url_for('booksets.get_bookset_cover', set_id=entry.set.id) }}" alt="{{ entry.set.name }}" loading="lazy">
-          <span class="badge bg-primary rounded-pill bookset-count-badge">
-            <i class="bi bi-layers-fill"></i> 共 {{ entry.count }} 册
-          </span>
         </a>
       </div>
       <div class="meta">
@@ -82,6 +79,7 @@
         {% if entry.set.author %}
         <p class="author mb-1 text-muted small">{{ entry.set.author|shortentitle(30) }}</p>
         {% endif %}
+        <p class="mb-0 text-primary small">套书 · 共 {{ entry.count }} 册</p>
       </div>
     </div>
     {% endfor %}

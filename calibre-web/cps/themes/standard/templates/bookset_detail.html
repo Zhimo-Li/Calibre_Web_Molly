@@ -67,13 +67,11 @@
         <a href="{{ url_for('web.show_book', book_id=vol.book.id) }}">
           <span class="img d-block position-relative" title="{{ vol.book.title }}">
             {{ image.book_cover(vol.book) }}
-            <span class="badge bg-dark bg-opacity-75 position-absolute top-0 start-0 m-1">
-              #{{ vol.item.sort_order }}{% if vol.item.vol_label %} · {{ vol.item.vol_label }}{% endif %}
-            </span>
           </span>
         </a>
       </div>
       <div class="meta">
+        <p class="mb-0 text-muted small">#{{ vol.item.sort_order }}{% if vol.item.vol_label %} · {{ vol.item.vol_label }}{% endif %}</p>
         <a href="{{ url_for('web.show_book', book_id=vol.book.id) }}">
           <p class="title mb-1" title="{{ vol.book.title }}">{{ vol.book.title|shortentitle }}</p>
         </a>
