@@ -38,7 +38,7 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <select name="audience" class="form-select form-select-sm" style="width: auto;">
             {% for aud in audiences %}
-            <option value="{{ aud }}">{{ aud }}</option>
+            <option value="{{ aud }}" {% if aud == current_set_audience %}selected{% endif %}>{{ aud }}</option>
             {% endfor %}
           </select>
           <button type="submit" class="btn btn-outline-success btn-sm">整套一键分级</button>
@@ -73,7 +73,7 @@
       <div class="meta">
         <p class="mb-0 text-muted small">#{{ vol.item.sort_order }}{% if vol.item.vol_label %} · {{ vol.item.vol_label }}{% endif %}</p>
         <a href="{{ url_for('web.show_book', book_id=vol.book.id) }}">
-          <p class="title mb-1" title="{{ vol.book.title }}">{{ vol.book.title|shortentitle }}</p>
+          <p class="title mb-1" title="{{ vol.book|full_title }}">{{ vol.book|full_title }}</p>
         </a>
         <p class="author mb-1 small text-muted">
           {% for author in vol.book.authors %}

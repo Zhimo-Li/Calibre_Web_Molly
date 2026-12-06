@@ -147,6 +147,12 @@ def book_last_modified(book):
     return str(int(book.last_modified.timestamp()))
 
 
+@jinjia.app_template_filter('full_title')
+def book_full_title(book):
+    from .molly_portal import get_book_display_title
+    return get_book_display_title(book)
+
+
 @jinjia.app_template_filter('get_cover_srcset')
 def get_cover_srcset(book):
     srcset = list()

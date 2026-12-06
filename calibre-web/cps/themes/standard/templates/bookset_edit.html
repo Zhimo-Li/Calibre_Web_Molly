@@ -42,8 +42,17 @@
           <option value="">-- 保持当前封面 / 默认首册 --</option>
           {% for vol in volumes %}
           <option value="{{ vol.book.id }}" {% if bookset.cover_path == 'book:' ~ vol.book.id %}selected{% endif %}>
-            #{{ vol.item.sort_order }} {{ vol.book.title }}
+            #{{ vol.item.sort_order }} {{ vol.book|full_title }}
           </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label">统一修改整套阅读分级（可选）</label>
+        <select name="set_audience" class="form-select">
+          <option value="">-- 保持当前各分册分级不变 --</option>
+          {% for aud in audiences %}
+          <option value="{{ aud }}">{{ aud }}</option>
           {% endfor %}
         </select>
       </div>
@@ -74,7 +83,7 @@
               <input type="text" name="vol_label_{{ vol.item.id }}" value="{{ vol.item.vol_label }}" placeholder="如：第一册" class="form-control form-control-sm">
             </td>
             <td>
-              <a href="{{ url_for('web.show_book', book_id=vol.book.id) }}">{{ vol.book.title }}</a>
+              <a href="{{ url_for('web.show_book', book_id=vol.book.id) }}">{{ vol.book|full_title }}</a>
             </td>
             <td class="small text-muted">
               {% for a in vol.book.authors %}{% if not loop.first %}, {% endif %}{{ a.name }}{% endfor %}

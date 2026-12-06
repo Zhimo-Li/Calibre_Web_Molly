@@ -332,11 +332,21 @@ def show_bookset(set_id):
     if is_kids_mode() and not ordered_books:
         abort(404)
 
+    # Determine current dominant audience for the set so the dropdown reflects saved state
+    current_set_audience = "未分级"
+    if ordered_books:
+        counts = {}
+        for v in ordered_books:
+            a = v["audience"] or "未分级"
+            counts[a] = counts.get(a, 0) + 1
+        current_set_audience = max(counts.items(), key=lambda kv: kv[1])[0]
+
     return render_title_template(
         "bookset_detail.html",
         bookset=bs,
         volumes=ordered_books,
         audiences=ALL_AUDIENCES,
+        current_set_audience=current_set_audience,
         title=f"套书：{bs.name}",
         page="booksets",
     )
@@ -445,6 +455,14 @@ def edit_bookset(set_id):
                     item.vol_label = vl.strip()
 
             ub.session.commit()
+            set_aud = (request.form.get("set_audience") or "").strip()
+            if set_aud in ALL_AUDIENCES and bs.items:
+                try:
+                    member_ids = [i.book_id for i in bs.items]
+                    set_books_audience(calibre_db.session, member_ids, set_aud)
+                except Exception as ex:
+                    log.error("Failed updating set audience in edit_bookset: %s", ex)
+                    flash(f"套书分级保存失败：{ex}", category="error")
             flash("套书信息已保存", category="success")
         elif action == "add_books":
             raw_ids = request.form.getlist("add_book_ids")
@@ -493,6 +511,7 @@ def edit_bookset(set_id):
         "bookset_edit.html",
         bookset=bs,
         volumes=volumes,
+        audiences=ALL_AUDIENCES,
         title=f"编辑套书：{bs.name}",
         page="booksets",
     )
@@ -524,8 +543,16 @@ def set_bookset_audience(set_id):
         flash("无效的分级选项", category="error")
         return redirect(url_for("booksets.show_bookset", set_id=set_id))
     member_ids = [i.book_id for i in bs.items]
-    updated = set_books_audience(calibre_db.session, member_ids, rating)
-    flash(f"已将《{bs.name}》下 {updated} 本分册的分级统一设为「{rating}」", category="success")
+    try:
+        updated = set_books_audience(calibre_db.session, member_ids, rating)
+        if updated > 0:
+            flash(f"已将《{bs.name}》下 {updated} 本分册的分级统一设为「{rating}」", category="success")
+        else:
+            flash("未找到可更新的分册或阅读分级列（audience）不存在", category="error")
+    except Exception as ex:
+        calibre_db.session.rollback()
+        log.error("Failed to set bookset audience for set %s: %s", set_id, ex)
+        flash(f"保存分级失败：{ex}", category="error")
     return redirect(url_for("booksets.show_bookset", set_id=set_id))
 
 
@@ -545,11 +572,12 @@ def api_search_books():
         .limit(30)
         .all()
     )
+    from .molly_portal import get_book_display_title
     return jsonify(
         [
             {
                 "id": b.id,
-                "title": b.title,
+                "title": get_book_display_title(b, calibre_db.session),
                 "author": ", ".join(a.name for a in b.authors),
             }
             for b in books

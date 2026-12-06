@@ -127,7 +127,7 @@
       </div>
       <div class="meta">
         <a href="{{ url_for('web.show_book', book_id=entry.Books.id) }}" {% if simple==false %}data-bs-toggle="modal" data-bs-target="#bookDetailsModal" data-remote="false"{% endif %}>
-          <p title="{{ entry.Books.title }}" class="title mb-1">{{entry.Books.title|shortentitle}}</p>
+          <p title="{{ entry.Books|full_title }}" class="title mb-1">{{ entry.Books|full_title }}</p>
         </a>
         <p class="author mb-1">
           {% for author in entry.Books.authors %}

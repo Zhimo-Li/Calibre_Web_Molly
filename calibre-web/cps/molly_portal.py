@@ -89,9 +89,59 @@ def set_books_audience(calibre_db_session, book_ids, new_value: str) -> int:
         calibre_db_session.flush()
 
     updated = 0
-    books = calibre_db_session.query(db.Books).filter(db.Books.id.in_(book_ids)).all()
-    for book in books:
-        setattr(book, attr_name, [val_obj])
-        updated += 1
+    # Chunk by 500 to stay well below SQLite's max variable limit
+    id_list = [int(x) for x in book_ids]
+    for i in range(0, len(id_list), 500):
+        chunk = id_list[i : i + 500]
+        books = calibre_db_session.query(db.Books).filter(db.Books.id.in_(chunk)).all()
+        for book in books:
+            setattr(book, attr_name, [val_obj])
+            updated += 1
+        calibre_db_session.flush()
     calibre_db_session.commit()
+    calibre_db_session.expire_all()
     return updated
+
+
+_TITLE_CC_CACHE = {}
+
+
+def get_book_display_title(book, calibre_db_session=None) -> str:
+    """Compose complete display title: title + volume + subtitle (if present in custom columns)."""
+    if book is None:
+        return ""
+    base = (getattr(book, "title", None) or "").strip()
+    if not base:
+        return ""
+    try:
+        from . import db, calibre_db
+        sess = calibre_db_session or calibre_db.session
+        if sess is not None and "loaded" not in _TITLE_CC_CACHE:
+            cols = sess.query(db.CustomColumns).filter(
+                db.CustomColumns.label.in_(("subtitle", "volume"))
+            ).all()
+            for c in cols:
+                _TITLE_CC_CACHE[c.label] = c.id
+            _TITLE_CC_CACHE["loaded"] = True
+
+        vol = ""
+        sub = ""
+        vid = _TITLE_CC_CACHE.get("volume")
+        if vid and hasattr(book, f"custom_column_{vid}"):
+            vals = getattr(book, f"custom_column_{vid}")
+            if vals and len(vals) > 0 and vals[0].value:
+                vol = str(vals[0].value).strip()
+        sid = _TITLE_CC_CACHE.get("subtitle")
+        if sid and hasattr(book, f"custom_column_{sid}"):
+            vals = getattr(book, f"custom_column_{sid}")
+            if vals and len(vals) > 0 and vals[0].value:
+                sub = str(vals[0].value).strip()
+
+        full = base
+        if vol and vol not in full:
+            full = f"{full} {vol}"
+        if sub and sub not in full:
+            full = f"{full}：{sub}"
+        return full
+    except Exception:
+        return base

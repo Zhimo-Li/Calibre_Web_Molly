@@ -700,6 +700,7 @@ class CalibreDB:
                                        connect_args={'check_same_thread': False},
                                        poolclass=StaticPool)
             with engine.begin() as connection:
+                connection.execute(text('PRAGMA busy_timeout = 5000;'))
                 connection.execute(text('PRAGMA cache_size = 10000;'))
                 connection.execute(text("attach database '{}' as calibre;".format(dbpath.replace("'", "''"))))
                 connection.execute(text("attach database '{}' as app_settings;".format(app_db_path.replace("'", "''"))))

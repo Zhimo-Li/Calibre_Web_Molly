@@ -425,6 +425,7 @@ def migrate(args: argparse.Namespace) -> None:
     now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S+00:00")
     old_to_new_id: Dict[int, int] = {}
     stats = {"copied": 0, "placeholder": 0, "missing_skipped": 0, "covers": 0}
+    audience_counts: Dict[str, int] = {}
 
     print(f"[3/4] Writing books & metadata into {out_dir / 'metadata.db'} ...")
     for idx, b in enumerate(books, 1):
@@ -546,9 +547,11 @@ def migrate(args: argparse.Namespace) -> None:
         set_custom_value(new_id, "details", b["明细"], normalized=False)
         set_custom_value(new_id, "volume", b["卷册"], normalized=True)
         set_custom_value(new_id, "orig_folder", b["文件夹分类"], normalized=True)
-        # Default audience rating: 未分级 (or sample demo hint if --sample-demo-ratings)
-        audience = "未分级"
-        if args.sample_demo_ratings:
+        # Audience rating: prefer "阅读分级" from ebookdatabase.db (aligned with enum values)
+        valid_audiences = {"未分级", "儿童", "全年龄", "成人"}
+        raw_audience = (b["阅读分级"] or "").strip() if "阅读分级" in b.keys() else ""
+        audience = raw_audience if raw_audience in valid_audiences else "未分级"
+        if args.sample_demo_ratings and audience == "未分级":
             cat = (b["分类"] or "") + (b["书名_无副标题"] or "")
             if any(k in cat for k in ["少儿", "童书", "皮皮鲁", "绘本", "儿童", "童话"]):
                 audience = "儿童"
@@ -557,6 +560,7 @@ def migrate(args: argparse.Namespace) -> None:
             elif idx % 3 == 0:
                 audience = "成人"
         set_custom_value(new_id, "audience", audience, normalized=True)
+        audience_counts[audience] = audience_counts.get(audience, 0) + 1
 
         if idx % 2000 == 0:
             dst_conn.commit()
@@ -595,6 +599,7 @@ def migrate(args: argparse.Namespace) -> None:
 
     print("[4/4] Migration complete!")
     print(f"      Books written : {len(old_to_new_id)} (copied={stats['copied']}, placeholder={stats['placeholder']}, skipped={stats['missing_skipped']}, covers={stats['covers']})")
+    print(f"      Audience dist : {audience_counts}")
     print(f"      Book sets seed: {len(seed_sets)} sets -> {seed_path}")
 
 
