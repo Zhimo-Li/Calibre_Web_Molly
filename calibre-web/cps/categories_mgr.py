@@ -437,3 +437,107 @@ def save_mappings():
     ub.session.commit()
     flash(f"已保存 {updated} 条二级分类归属关系", category="success")
     return redirect(url_for("catmgr.manage_categories"))
+
+
+def rename_or_merge_tag(calibre_session, old_name: str, new_name: str) -> bool:
+    """
+    Rename a tag in Calibre metadata.db (or merge into new_name if it already exists),
+    and keep app.db CategoryMapping in sync.
+    """
+    old_name = (old_name or "").strip()
+    new_name = (new_name or "").strip()
+    if not old_name or not new_name or old_name == new_name:
+        return False
+
+    old_tag = calibre_session.query(db.Tags).filter(db.Tags.name == old_name).first()
+    if old_tag is None:
+        return False
+
+    existing_new = calibre_session.query(db.Tags).filter(db.Tags.name == new_name).first()
+    if existing_new is None:
+        old_tag.name = new_name
+    else:
+        # Merge old_tag books into existing_new without violating unique (book, tag)
+        old_book_ids = [
+            r[0]
+            for r in calibre_session.query(db.books_tags_link.c.book)
+            .filter(db.books_tags_link.c.tag == old_tag.id)
+            .all()
+        ]
+        new_book_ids = {
+            r[0]
+            for r in calibre_session.query(db.books_tags_link.c.book)
+            .filter(db.books_tags_link.c.tag == existing_new.id)
+            .all()
+        }
+        to_insert = [
+            {"book": bid, "tag": existing_new.id}
+            for bid in old_book_ids
+            if bid not in new_book_ids
+        ]
+        if to_insert:
+            calibre_session.execute(db.books_tags_link.insert(), to_insert)
+        calibre_session.execute(
+            db.books_tags_link.delete().where(db.books_tags_link.c.tag == old_tag.id)
+        )
+        calibre_session.delete(old_tag)
+
+    # Sync CategoryMapping in app.db
+    old_map = ub.session.query(ub.CategoryMapping).filter(ub.CategoryMapping.tag_name == old_name).first()
+    new_map = ub.session.query(ub.CategoryMapping).filter(ub.CategoryMapping.tag_name == new_name).first()
+    if old_map:
+        if new_map:
+            ub.session.delete(old_map)
+        else:
+            old_map.tag_name = new_name
+            if not old_map.display_name or old_map.display_name == old_name:
+                old_map.display_name = new_name
+    return True
+
+
+@catmgr.route("/categories-manager/tags/batch-rename", methods=["POST"])
+@login_required_if_no_ano
+def batch_rename_tags():
+    _require_edit_permission()
+    mode = request.form.get("mode", "replace")
+    selected_tags = request.form.getlist("selected_tags")
+    if not selected_tags:
+        flash("请先在下方表格中勾选要改名的标签", category="error")
+        return redirect(url_for("catmgr.manage_categories"))
+
+    changed = 0
+    try:
+        if mode == "single_target":
+            target_name = (request.form.get("target_name") or "").strip()
+            if not target_name:
+                flash("请输入目标标签名", category="error")
+                return redirect(url_for("catmgr.manage_categories"))
+            for old_name in selected_tags:
+                if rename_or_merge_tag(calibre_db.session, old_name, target_name):
+                    changed += 1
+        else:
+            find_text = request.form.get("find_text") or ""
+            replace_text = request.form.get("replace_text") or ""
+            if not find_text:
+                flash("请输入要替换/删除的文字（例如：小说）", category="error")
+                return redirect(url_for("catmgr.manage_categories"))
+            for old_name in selected_tags:
+                new_name = old_name.replace(find_text, replace_text).strip()
+                if new_name and new_name != old_name:
+                    if rename_or_merge_tag(calibre_db.session, old_name, new_name):
+                        changed += 1
+
+        calibre_db.session.commit()
+        calibre_db.session.expire_all()
+        ub.session.commit()
+        if changed > 0:
+            flash(f"已成功批量修改/合并 {changed} 个标签（已同步写入 metadata.db）", category="success")
+        else:
+            flash("没有标签发生变化（请检查替换关键词是否匹配所选标签）", category="warning")
+    except Exception as ex:
+        calibre_db.session.rollback()
+        ub.session.rollback()
+        log.error("Batch rename tags failed: %s", ex)
+        flash(f"批量修改标签失败：{ex}", category="error")
+
+    return redirect(url_for("catmgr.manage_categories"))

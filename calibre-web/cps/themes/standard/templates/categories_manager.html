@@ -59,11 +59,53 @@
     </div>
   </div>
 
+  <div class="card p-3 mb-4">
+    <h5 class="mb-2">二、批量重命名 / 合并标签（直接修改书库标签）</h5>
+    <p class="text-muted small mb-3">
+      先在下方表格中勾选标签，然后选择以下任一种方式批量修改；若目标标签已存在，会自动将书籍合并到目标标签下（零丢失、零重复）。
+    </p>
+    <div class="row g-3">
+      <div class="col-12 col-lg-6">
+        <form method="post" action="{{ url_for('catmgr.batch_rename_tags') }}" id="batchReplaceForm" class="border rounded p-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="mode" value="replace">
+          <div class="small fw-semibold mb-2">方式 A：批量替换 / 去掉前缀（如把「小说」替换为空，<code>小说恐怖悬疑</code> → <code>恐怖悬疑</code>）</div>
+          <div class="row g-2 align-items-center">
+            <div class="col-5">
+              <input type="text" name="find_text" class="form-control form-control-sm" placeholder="查找文字（如：小说）" required>
+            </div>
+            <div class="col-4">
+              <input type="text" name="replace_text" class="form-control form-control-sm" placeholder="替换为（留空=删除）">
+            </div>
+            <div class="col-3">
+              <button type="button" class="btn btn-warning btn-sm w-100" onclick="submitBatchRename('batchReplaceForm')">批量替换</button>
+            </div>
+          </div>
+        </form>
+      </div>
+      <div class="col-12 col-lg-6">
+        <form method="post" action="{{ url_for('catmgr.batch_rename_tags') }}" id="batchMergeForm" class="border rounded p-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="mode" value="single_target">
+          <div class="small fw-semibold mb-2">方式 B：将勾选的标签统一改名 / 合并为一个标签（如把多个悬疑标签合并为 <code>恐怖悬疑</code>）</div>
+          <div class="row g-2 align-items-center">
+            <div class="col-8">
+              <input type="text" name="target_name" class="form-control form-control-sm" placeholder="目标标签名（如：恐怖悬疑）" required>
+            </div>
+            <div class="col-4">
+              <button type="button" class="btn btn-success btn-sm w-100" onclick="submitBatchRename('batchMergeForm')">改名 / 合并</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <div class="card p-3">
     <form method="post" action="{{ url_for('catmgr.save_mappings') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="d-flex justify-content-between align-items-center mb-3">
-        <h5 class="mb-0">二、二级分类标签归属（共 {{ tags_info|length }} 个标签）</h5>
+        <h5 class="mb-0">三、二级分类标签归属（共 {{ tags_info|length }} 个标签）</h5>
         <button type="submit" class="btn btn-primary btn-sm">
           <i class="bi bi-check-lg"></i> 保存全部归属关系
         </button>
@@ -72,6 +114,10 @@
         <table class="table table-hover table-sm align-middle">
           <thead>
             <tr>
+              <th style="width: 36px;">
+                <input type="checkbox" class="form-check-input" id="checkAllTags"
+                       onclick="document.querySelectorAll('.tag-select-cb').forEach(cb => cb.checked = this.checked)">
+              </th>
               <th>原始标签（metadata.db）</th>
               <th style="width: 90px;">书籍数</th>
               <th style="width: 220px;">所属一级分类</th>
@@ -81,6 +127,9 @@
           <tbody>
             {% for item in tags_info %}
             <tr>
+              <td>
+                <input type="checkbox" class="form-check-input tag-select-cb" value="{{ item.tag_name }}">
+              </td>
               <td>
                 <input type="hidden" name="tag_name" value="{{ item.tag_name }}">
                 <strong>{{ item.tag_name }}</strong>
@@ -110,4 +159,27 @@
     </form>
   </div>
 </div>
+
+<script>
+function submitBatchRename(formId) {
+  var checked = Array.from(document.querySelectorAll('.tag-select-cb:checked')).map(function(cb) { return cb.value; });
+  if (!checked.length) {
+    alert('请先在下方表格中勾选至少一个标签');
+    return;
+  }
+  var form = document.getElementById(formId);
+  form.querySelectorAll('input[name="selected_tags"]').forEach(function(el) { el.remove(); });
+  checked.forEach(function(tag) {
+    var inp = document.createElement('input');
+    inp.type = 'hidden';
+    inp.name = 'selected_tags';
+    inp.value = tag;
+    form.appendChild(inp);
+  });
+  if (!confirm('确认对勾选的 ' + checked.length + ' 个标签执行批量修改吗？（将直接更新书库 metadata.db）')) {
+    return;
+  }
+  form.submit();
+}
+</script>
 {% endblock %}
