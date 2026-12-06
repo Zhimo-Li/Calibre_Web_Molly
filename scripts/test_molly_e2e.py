@@ -110,6 +110,12 @@ def run_main_portal_tests():
         assert get_book_audience_value(first_member, aud_col.id) == "儿童"
         print("[MAIN] One-click bookset audience rating ('儿童') OK", flush=True)
 
+        # Single-book edit page (regression check for gettext _ shadowing)
+        r_edit = client.get("/admin/book/1")
+        assert r_edit.status_code == 200, f"Edit book page failed: {r_edit.status_code}"
+        assert "所属套书设置" in r_edit.data.decode("utf-8")
+        print("[MAIN] /admin/book/1 edit metadata page OK", flush=True)
+
         # Audience manager workbench
         r_am = client.get("/audience-manager")
         assert r_am.status_code == 200

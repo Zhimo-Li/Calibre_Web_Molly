@@ -1238,7 +1238,7 @@ def render_edit_book(book_id):
     if kepub_possible:
         allowed_conversion_formats.append('kepub')
     from .booksets import get_book_set_info_for_book
-    current_bookset, current_bookset_item, _ = get_book_set_info_for_book(book_id)
+    current_bookset, current_bookset_item, _bookset_count = get_book_set_info_for_book(book_id)
     all_booksets = ub.session.query(ub.BookSet).order_by(ub.BookSet.name.asc()).all()
     return render_title_template('book_edit.html', book=book, authors=author_names, cc=cc,
                                  title=_("edit metadata"), page="editbook",

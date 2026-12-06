@@ -28,6 +28,6 @@ services:
       - COOKIE_PREFIX=molly_kids_
     volumes:
       - /vol1/1000/docker/calibre_web_molly/config:/config
-      - /vol1/1000/ebooks_calibre:/books:ro
+      - /vol1/1000/ebooks_calibre:/books
     depends_on:
       - molly-main
