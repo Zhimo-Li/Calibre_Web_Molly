@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+
+# Local test libraries & runtime data
+data_sample/
+data_full/
+config_main/
+config_kids/
+*.db-journal
+*.db-wal
+*.db-shm
+calibre-web.log
+access.log
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
