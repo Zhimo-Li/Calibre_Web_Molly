@@ -379,11 +379,17 @@ def show_bookset(set_id):
             counts[a] = counts.get(a, 0) + 1
         current_set_audience = max(counts.items(), key=lambda kv: kv[1])[0]
 
+    all_tags = [
+        r[0]
+        for r in calibre_db.session.query(db.Tags.name).order_by(db.Tags.name.asc()).all()
+    ]
+
     return render_title_template(
         "bookset_detail.html",
         bookset=bs,
         volumes=ordered_books,
         audiences=ALL_AUDIENCES,
+        all_tags=all_tags,
         current_set_audience=current_set_audience,
         title=f"套书：{bs.name}",
         page="booksets",
@@ -605,6 +611,30 @@ def set_bookset_audience(set_id):
     return redirect(url_for("booksets.show_bookset", set_id=set_id))
 
 
+@booksets.route("/bookset/<int:set_id>/set-tag", methods=["POST"])
+@login_required_if_no_ano
+def set_bookset_tag(set_id):
+    _require_edit_permission()
+    bs = ub.session.query(ub.BookSet).filter(ub.BookSet.id == set_id).first()
+    if not bs:
+        abort(404)
+    tag_name = (request.form.get("new_tag_name") or "").strip() or (request.form.get("target_tag") or "").strip()
+    tag_mode = (request.form.get("tag_mode") or "replace").strip()
+    if not tag_name:
+        flash("请选择或输入目标分类标签", category="error")
+        return redirect(url_for("booksets.show_bookset", set_id=set_id))
+    member_ids = [i.book_id for i in bs.items]
+    try:
+        updated = set_books_tag(calibre_db.session, member_ids, tag_name, mode=tag_mode)
+        action_label = {"append": "追加", "remove": "移除"}.get(tag_mode, "更新")
+        flash(f"已将《{bs.name}》下 {updated} 本分册的分类{action_label}为「{tag_name}」", category="success")
+    except Exception as ex:
+        calibre_db.session.rollback()
+        log.error("Failed to set bookset tag for set %s: %s", set_id, ex)
+        flash(f"保存套书分类失败：{ex}", category="error")
+    return redirect(url_for("booksets.show_bookset", set_id=set_id))
+
+
 @booksets.route("/booksets/api/search-books")
 @login_required_if_no_ano
 def api_search_books():
@@ -775,7 +805,7 @@ def audience_manager_batch_tag():
     else:
         try:
             updated = set_books_tag(calibre_db.session, book_ids, tag_name, mode=tag_mode)
-            action_label = "追加" if tag_mode == "append" else "修改"
+            action_label = {"append": "追加", "remove": "移除"}.get(tag_mode, "修改")
             flash(f"已批量为 {updated} 本书{action_label}分类「{tag_name}」", category="success")
         except Exception as ex:
             calibre_db.session.rollback()

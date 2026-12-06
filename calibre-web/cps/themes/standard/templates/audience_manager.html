@@ -77,6 +77,7 @@
         <select name="tag_mode" class="form-select form-select-sm" style="width: auto;">
           <option value="replace">替换原分类</option>
           <option value="append">追加分类</option>
+          <option value="remove">移除该分类</option>
         </select>
         <button type="submit" formaction="{{ url_for('booksets.audience_manager_batch_tag') }}" class="btn btn-primary btn-sm">
           <i class="bi bi-tags"></i> 一键批量分类

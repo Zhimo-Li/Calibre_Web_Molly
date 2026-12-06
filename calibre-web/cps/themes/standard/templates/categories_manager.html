@@ -98,6 +98,26 @@
           </div>
         </form>
       </div>
+      <div class="col-12">
+        <form method="post" action="{{ url_for('catmgr.batch_assign_group') }}" id="batchGroupForm" class="border rounded p-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="small fw-semibold mb-2">方式 C：将勾选的标签一键批量归入指定一级分类大类</div>
+          <div class="row g-2 align-items-center">
+            <div class="col-8 col-md-5">
+              <select name="target_group_id" class="form-select form-select-sm" required>
+                <option value="">-- 选择目标一级分类 --</option>
+                {% for g in groups %}
+                <option value="{{ g.id }}">{{ g.name }}</option>
+                {% endfor %}
+                <option value="unassign">取消归属（设为未归类）</option>
+              </select>
+            </div>
+            <div class="col-4 col-md-3">
+              <button type="button" class="btn btn-primary btn-sm w-100" onclick="submitBatchRename('batchGroupForm')">一键批量归类</button>
+            </div>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 

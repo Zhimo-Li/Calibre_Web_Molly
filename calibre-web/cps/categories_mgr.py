@@ -549,3 +549,34 @@ def batch_rename_tags():
         flash(f"批量修改标签失败：{ex}", category="error")
 
     return redirect(url_for("catmgr.manage_categories"))
+
+
+@catmgr.route("/categories-manager/mappings/batch-group", methods=["POST"])
+@login_required_if_no_ano
+def batch_assign_group():
+    _require_edit_permission()
+    selected_tags = request.form.getlist("selected_tags")
+    gid_raw = (request.form.get("target_group_id") or "").strip()
+    if not selected_tags:
+        flash("请先在下方表格中勾选要调整归属的标签", category="error")
+        return redirect(url_for("catmgr.manage_categories"))
+
+    existing = {m.tag_name: m for m in ub.session.query(ub.CategoryMapping).all()}
+    updated = 0
+    for idx, tname in enumerate(selected_tags):
+        if gid_raw.isdigit():
+            gid = int(gid_raw)
+            if tname in existing:
+                existing[tname].group_id = gid
+            else:
+                ub.session.add(
+                    ub.CategoryMapping(group_id=gid, tag_name=tname, display_name=tname, sort_order=idx * 10)
+                )
+            updated += 1
+        elif gid_raw == "unassign":
+            if tname in existing:
+                ub.session.delete(existing[tname])
+                updated += 1
+    ub.session.commit()
+    flash(f"已批量调整 {updated} 个标签的一级分类归属", category="success")
+    return redirect(url_for("catmgr.manage_categories"))

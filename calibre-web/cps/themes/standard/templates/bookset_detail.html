@@ -44,6 +44,23 @@
           <button type="submit" class="btn btn-outline-success btn-sm">整套一键分级</button>
         </form>
 
+        <form method="post" action="{{ url_for('booksets.set_bookset_tag', set_id=bookset.id) }}" class="d-inline-flex flex-wrap gap-1 align-items-center">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <select name="target_tag" class="form-select form-select-sm" style="width: auto; max-width: 150px;">
+            <option value="">选择分类...</option>
+            {% for t in all_tags %}
+            <option value="{{ t }}">{{ t }}</option>
+            {% endfor %}
+          </select>
+          <input type="text" name="new_tag_name" class="form-control form-control-sm" style="width: 120px;" placeholder="或新分类">
+          <select name="tag_mode" class="form-select form-select-sm" style="width: auto;">
+            <option value="replace">替换</option>
+            <option value="append">追加</option>
+            <option value="remove">移除</option>
+          </select>
+          <button type="submit" class="btn btn-outline-primary btn-sm">整套改分类</button>
+        </form>
+
         <form method="post" action="{{ url_for('booksets.delete_bookset', set_id=bookset.id) }}"
               onsubmit="return confirm('确认解散套书《{{ bookset.name }}》吗？仅解除套书分组，不会删除任何电子书文件。');">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

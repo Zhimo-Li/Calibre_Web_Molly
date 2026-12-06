@@ -53,13 +53,16 @@ def get_scope_sql_filter(calibre_db_session, scope: str):
 
 
 def set_books_tag(calibre_db_session, book_ids, tag_name: str, mode: str = "replace") -> int:
-    """Batch replace or append a tag on a list of book IDs in Calibre metadata.db."""
+    """Batch replace, append, or remove a tag on a list of book IDs in Calibre metadata.db."""
     tag_name = (tag_name or "").strip()
     if not tag_name:
         return 0
     from . import db
     tag_obj = calibre_db_session.query(db.Tags).filter(db.Tags.name == tag_name).first()
-    if tag_obj is None:
+    if mode == "remove":
+        if tag_obj is None:
+            return 0
+    elif tag_obj is None:
         tag_obj = db.Tags(name=tag_name)
         calibre_db_session.add(tag_obj)
         calibre_db_session.flush()
@@ -70,12 +73,17 @@ def set_books_tag(calibre_db_session, book_ids, tag_name: str, mode: str = "repl
         chunk = id_list[i : i + 500]
         books = calibre_db_session.query(db.Books).filter(db.Books.id.in_(chunk)).all()
         for book in books:
-            if mode == "append":
+            if mode == "remove":
+                if tag_obj in book.tags:
+                    book.tags.remove(tag_obj)
+                    updated += 1
+            elif mode == "append":
                 if tag_obj not in book.tags:
                     book.tags.append(tag_obj)
+                updated += 1
             else:
                 book.tags = [tag_obj]
-            updated += 1
+                updated += 1
         calibre_db_session.flush()
     calibre_db_session.commit()
     calibre_db_session.expire_all()
