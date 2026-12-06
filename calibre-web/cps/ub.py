@@ -714,7 +714,20 @@ def create_anonymous_user(_session):
     user = User()
     user.name = "Guest"
     user.email = 'no@email'
-    user.role = constants.ROLE_ANONYMOUS
+    user.role = constants.ROLE_ANONYMOUS | constants.ROLE_DOWNLOAD | constants.ROLE_VIEWER
+    user.locale = 'zh_Hans_CN'
+    user.sidebar_view = (
+        1
+        | constants.SIDEBAR_LANGUAGE
+        | constants.SIDEBAR_SERIES
+        | constants.SIDEBAR_CATEGORY
+        | constants.SIDEBAR_HOT
+        | constants.SIDEBAR_RANDOM
+        | constants.SIDEBAR_AUTHOR
+        | constants.SIDEBAR_RECENT
+        | constants.SIDEBAR_PUBLISHER
+        | constants.SIDEBAR_FORMAT
+    )
     user.password = ''
 
     _session.add(user)
@@ -730,6 +743,7 @@ def create_admin_user(_session):
     user.name = "admin"
     user.email = "admin@example.org"
     user.role = constants.ADMIN_USER_ROLES
+    user.locale = 'zh_Hans_CN'
     user.sidebar_view = constants.ADMIN_USER_SIDEBAR
 
     user.password = generate_password_hash(constants.DEFAULT_PASSWORD)
