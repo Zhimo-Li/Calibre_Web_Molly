@@ -66,11 +66,11 @@ def get_sidebar_config(kwargs=None):
     from .molly_portal import is_kids_mode
     if not is_kids_mode() and current_user.role_edit():
         sidebar.append({"glyph": "bi-shield-check", "text": "批量分级与分类", "link": 'booksets.audience_manager',
-                        "id": "audience_manager", "visibility": constants.SIDEBAR_RECENT, 'public': False,
+                        "id": "audience_manager", "visibility": constants.SIDEBAR_RECENT, 'public': True,
                         "page": "audience_manager", "no_param": True,
                         "show_text": "批量分级与分类", "config_show": False})
         sidebar.append({"glyph": "bi-diagram-3", "text": "分类管理", "link": 'catmgr.manage_categories',
-                        "id": "categories_manager", "visibility": constants.SIDEBAR_RECENT, 'public': False,
+                        "id": "categories_manager", "visibility": constants.SIDEBAR_RECENT, 'public': True,
                         "page": "categories_manager", "no_param": True,
                         "show_text": "分类管理", "config_show": False})
     sidebar.append({"glyph": "bi-fire", "text": _('Hot Books'), "link": 'web.books_list', "id": "hot",
