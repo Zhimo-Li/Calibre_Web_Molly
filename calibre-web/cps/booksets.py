@@ -30,9 +30,12 @@ from .molly_portal import (
     get_audience_column,
     get_book_audience_value,
     get_kids_sql_filter,
+    get_main_audience_scope,
+    get_scope_sql_filter,
     is_book_allowed_in_portal,
     is_kids_mode,
     set_books_audience,
+    set_books_tag,
 )
 from .pagination import Pagination
 from .render_template import render_title_template
@@ -109,26 +112,31 @@ def is_collapse_sets_enabled() -> bool:
     return bool(flask_session.get("collapse_sets", True))
 
 
-def get_bookset_collapse_context(calibre_session):
+def get_bookset_collapse_context(calibre_session, scope_filter=None):
     """
     Compute:
       - hidden_book_ids: set of book IDs to exclude from flat book listing (non-representative set members)
       - rep_book_to_set: dict[rep_book_id -> {id, name, author, count, cover_url}]
-    Respects kids portal filtering automatically.
+    Respects kids portal filtering and main portal audience scope automatically.
     """
     maybe_import_seed_booksets()
     all_sets = ub.session.query(ub.BookSet).all()
     if not all_sets:
         return set(), {}
 
-    # If in kids mode, gather allowed book IDs once for fast in-memory filtering
     allowed_ids = None
-    if is_kids_mode() and calibre_session is not None:
-        kids_filter = get_kids_sql_filter(calibre_session)
-        allowed_ids = {
-            r[0]
-            for r in calibre_session.query(db.Books.id).filter(kids_filter).all()
-        }
+    if calibre_session is not None:
+        if is_kids_mode():
+            kids_filter = get_kids_sql_filter(calibre_session)
+            allowed_ids = {
+                r[0]
+                for r in calibre_session.query(db.Books.id).filter(kids_filter).all()
+            }
+        elif scope_filter is not None and scope_filter is not True:
+            allowed_ids = {
+                r[0]
+                for r in calibre_session.query(db.Books.id).filter(scope_filter).all()
+            }
 
     hidden_ids = set()
     rep_map = {}
@@ -248,6 +256,7 @@ def list_booksets():
     q = (request.args.get("q") or "").strip()
     cat_group = (request.args.get("cat_group") or "").strip()
     cat_tag = (request.args.get("cat_tag") or "").strip()
+    aud_scope = get_main_audience_scope()
     page = max(1, request.args.get("page", 1, type=int))
     per_page = config.config_books_per_page or 30
 
@@ -266,6 +275,12 @@ def list_booksets():
             r[0]
             for r in calibre_db.session.query(db.Books.id).filter(kids_filter).all()
         }
+    elif aud_scope != "all":
+        scope_filter = get_scope_sql_filter(calibre_db.session, aud_scope)
+        allowed_ids = {
+            r[0]
+            for r in calibre_db.session.query(db.Books.id).filter(scope_filter).all()
+        }
 
     visible_sets = []
     for bs in all_sets:
@@ -274,7 +289,7 @@ def list_booksets():
             for i in bs.items
             if allowed_ids is None or i.book_id in allowed_ids
         ]
-        if is_kids_mode() and not mids:
+        if (is_kids_mode() or aud_scope != "all") and not mids:
             continue
         visible_sets.append(
             {
@@ -313,6 +328,7 @@ def list_booksets():
         query=q,
         cat_bar=cat_bar,
         cat_bar_endpoint="booksets.list_booksets",
+        aud_scope=aud_scope,
         title="套书合集",
         page="booksets",
     )
@@ -717,7 +733,7 @@ def audience_manager():
         filter_tag=filter_tag,
         filter_set_id=filter_set_id,
         query=q,
-        title="人工分级工作台",
+        title="批量分级与分类工作台",
         page="audience_manager",
     )
 
@@ -737,5 +753,33 @@ def audience_manager_batch():
     else:
         updated = set_books_audience(calibre_db.session, book_ids, target_audience)
         flash(f"已批量将 {updated} 本书的分级设为「{target_audience}」", category="success")
+
+    return redirect(request.referrer or url_for("booksets.audience_manager"))
+
+
+@booksets.route("/audience-manager/batch-tag", methods=["POST"])
+@login_required_if_no_ano
+def audience_manager_batch_tag():
+    _require_edit_permission()
+    raw_ids = request.form.getlist("book_ids")
+    book_ids = [int(x) for x in raw_ids if str(x).isdigit()]
+    new_tag = (request.form.get("new_tag_name") or "").strip()
+    selected_tag = (request.form.get("target_tag") or "").strip()
+    tag_name = new_tag or selected_tag
+    tag_mode = (request.form.get("tag_mode") or "replace").strip()
+
+    if not book_ids:
+        flash("请至少勾选一本书", category="error")
+    elif not tag_name:
+        flash("请选择或输入目标分类标签", category="error")
+    else:
+        try:
+            updated = set_books_tag(calibre_db.session, book_ids, tag_name, mode=tag_mode)
+            action_label = "追加" if tag_mode == "append" else "修改"
+            flash(f"已批量为 {updated} 本书{action_label}分类「{tag_name}」", category="success")
+        except Exception as ex:
+            calibre_db.session.rollback()
+            log.error("Batch tag update failed: %s", ex)
+            flash(f"批量分类失败：{ex}", category="error")
 
     return redirect(request.referrer or url_for("booksets.audience_manager"))

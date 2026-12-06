@@ -416,13 +416,18 @@ def render_books_list(data, sort_param, book_id, page):
         website = data or "newest"
         from .booksets import is_collapse_sets_enabled, get_bookset_collapse_context
         from .categories_mgr import get_books_category_bar, get_group_tag_names
+        from .molly_portal import get_main_audience_scope, get_scope_sql_filter, is_kids_mode
         cat_group = (request.args.get("cat_group") or "").strip()
         cat_tag = (request.args.get("cat_tag") or "").strip()
+        aud_scope = get_main_audience_scope()
+        scope_filter = None if is_kids_mode() else get_scope_sql_filter(calibre_db.session, aud_scope)
         filters = []
         rep_map = {}
         hidden_ids = set()
+        if scope_filter is not None:
+            filters.append(scope_filter)
         if is_collapse_sets_enabled():
-            hidden_ids, rep_map = get_bookset_collapse_context(calibre_db.session)
+            hidden_ids, rep_map = get_bookset_collapse_context(calibre_db.session, scope_filter=scope_filter)
             if hidden_ids:
                 filters.append(db.Books.id.notin_(hidden_ids))
         if cat_tag:
@@ -439,6 +444,7 @@ def render_books_list(data, sort_param, book_id, page):
             active_group=cat_group,
             active_tag=cat_tag,
             hidden_book_ids=hidden_ids if hidden_ids else None,
+            extra_book_filter=scope_filter,
         )
         entries, random, pagination = calibre_db.fill_indexpage(page, 0, db.Books, db_filter, order[0],
                                                                 True, config.config_read_column,
@@ -449,6 +455,7 @@ def render_books_list(data, sort_param, book_id, page):
                                      bookset_map=rep_map,
                                      cat_bar=cat_bar,
                                      cat_bar_endpoint='web.index',
+                                     aud_scope=aud_scope,
                                      title=_("Books"), page=website, order=order[1])
 
 

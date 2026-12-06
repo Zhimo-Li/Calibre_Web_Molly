@@ -125,10 +125,16 @@ def run_main_portal_tests():
         assert "所属套书设置" in r_edit.data.decode("utf-8")
         print("[MAIN] /admin/book/1 edit metadata page OK", flush=True)
 
-        # Audience manager workbench
+        # Main portal audience scope switching (all / adult / kids)
+        for scope in ("kids", "adult", "all"):
+            rs = client.get(f"/?aud_scope={scope}")
+            assert rs.status_code == 200, f"aud_scope={scope} failed"
+        print("[MAIN] Main portal aud_scope (all/adult/kids) switching OK", flush=True)
+
+        # Audience & Category manager workbench
         r_am = client.get("/audience-manager")
         assert r_am.status_code == 200
-        assert "人工分级工作台" in r_am.data.decode("utf-8")
+        assert "批量分级与分类工作台" in r_am.data.decode("utf-8")
 
         # Mark book 1 explicitly as 成人 for kids-mode isolation test
         r_batch = client.post(

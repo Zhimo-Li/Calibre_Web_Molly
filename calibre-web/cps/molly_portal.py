@@ -22,6 +22,66 @@ def is_kids_mode() -> bool:
     return get_portal_mode() == "kids"
 
 
+def get_main_audience_scope() -> str:
+    """In main portal, allow switching between 'all', 'adult' (non-kids), and 'kids'."""
+    if is_kids_mode():
+        return "kids"
+    from flask import request, session as flask_session
+    arg = (request.args.get("aud_scope") or "").strip().lower()
+    if arg in ("all", "adult", "kids"):
+        flask_session["main_aud_scope"] = arg
+    return flask_session.get("main_aud_scope", "all")
+
+
+def get_scope_sql_filter(calibre_db_session, scope: str):
+    """Return SQLAlchemy filter for Books given scope ('all' | 'adult' | 'kids')."""
+    if scope == "all":
+        return true()
+    from . import db
+    col = get_audience_column(calibre_db_session)
+    if col is None:
+        return true() if scope == "adult" else false()
+    attr_name = f"custom_column_{col.id}"
+    cc_cls = db.cc_classes.get(col.id)
+    if cc_cls is None or not hasattr(db.Books, attr_name):
+        return true() if scope == "adult" else false()
+    attr = getattr(db.Books, attr_name)
+    if scope == "kids":
+        return attr.any(cc_cls.value.in_(KIDS_ALLOWED_AUDIENCES))
+    # scope == "adult": anything NOT in KIDS_ALLOWED_AUDIENCES (includes 成人 & 未分级 & NULL)
+    return ~attr.any(cc_cls.value.in_(KIDS_ALLOWED_AUDIENCES))
+
+
+def set_books_tag(calibre_db_session, book_ids, tag_name: str, mode: str = "replace") -> int:
+    """Batch replace or append a tag on a list of book IDs in Calibre metadata.db."""
+    tag_name = (tag_name or "").strip()
+    if not tag_name:
+        return 0
+    from . import db
+    tag_obj = calibre_db_session.query(db.Tags).filter(db.Tags.name == tag_name).first()
+    if tag_obj is None:
+        tag_obj = db.Tags(name=tag_name)
+        calibre_db_session.add(tag_obj)
+        calibre_db_session.flush()
+
+    updated = 0
+    id_list = [int(x) for x in book_ids]
+    for i in range(0, len(id_list), 500):
+        chunk = id_list[i : i + 500]
+        books = calibre_db_session.query(db.Books).filter(db.Books.id.in_(chunk)).all()
+        for book in books:
+            if mode == "append":
+                if tag_obj not in book.tags:
+                    book.tags.append(tag_obj)
+            else:
+                book.tags = [tag_obj]
+            updated += 1
+        calibre_db_session.flush()
+    calibre_db_session.commit()
+    calibre_db_session.expire_all()
+    return updated
+
+
 def get_audience_column(calibre_db_session):
     """Return the CustomColumns ORM object for 'audience', or None if absent."""
     from . import db

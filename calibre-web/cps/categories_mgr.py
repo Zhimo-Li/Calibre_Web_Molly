@@ -186,10 +186,16 @@ def get_group_tag_names(group_name: str, calibre_session) -> list:
     return matched
 
 
-def get_books_category_bar(calibre_session, active_group: str = "", active_tag: str = "", hidden_book_ids=None):
+def get_books_category_bar(
+    calibre_session,
+    active_group: str = "",
+    active_tag: str = "",
+    hidden_book_ids=None,
+    extra_book_filter=None,
+):
     """
     Build top-level & second-level category tab bar data for Books (/).
-    Counts visible books (respecting kids mode & optional collapsed set hidden_book_ids).
+    Counts visible books (respecting kids mode, main audience scope & collapsed sets).
     """
     group_names, tag_to_group, tag_to_display = _get_group_and_mapping_lookup()
     if calibre_session is None:
@@ -202,6 +208,8 @@ def get_books_category_bar(calibre_session, active_group: str = "", active_tag: 
         .join(db.Books, db.Books.id == db.books_tags_link.c.book)
         .filter(kids_filter)
     )
+    if extra_book_filter is not None and extra_book_filter is not True:
+        q = q.filter(extra_book_filter)
     if hidden_book_ids:
         q = q.filter(db.Books.id.notin_(hidden_book_ids))
     tag_counts = dict(q.group_by(db.Tags.name).all())

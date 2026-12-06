@@ -3,7 +3,7 @@
 <div class="container-fluid px-0">
   <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
     <h2 class="mb-0">
-      <i class="bi bi-shield-check me-2"></i>人工分级工作台
+      <i class="bi bi-shield-check me-2"></i>批量分级与分类工作台
       <span class="badge bg-secondary fs-6 align-middle">共 {{ total }} 本</span>
     </h2>
     <span class="text-muted small">
@@ -50,17 +50,38 @@
     </div>
   </form>
 
-  <form method="post" action="{{ url_for('booksets.audience_manager_batch') }}">
+  <form method="post" action="{{ url_for('booksets.audience_manager_batch') }}" id="workbenchBatchForm">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-      <span class="small fw-semibold">将勾选书籍批量设为：</span>
-      {% for a in audiences %}
-      <button type="submit" name="target_audience" value="{{ a }}"
-              class="btn btn-sm {% if a == '儿童' %}btn-success{% elif a == '全年龄' %}btn-info{% elif a == '成人' %}btn-danger{% else %}btn-outline-secondary{% endif %}">
-        {{ a }}
-      </button>
-      {% endfor %}
+    <div class="card p-2 mb-3">
+      <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+        <span class="small fw-semibold">① 一键批量分级：</span>
+        {% for a in audiences %}
+        <button type="submit" name="target_audience" value="{{ a }}"
+                formaction="{{ url_for('booksets.audience_manager_batch') }}"
+                class="btn btn-sm {% if a == '儿童' %}btn-success{% elif a == '全年龄' %}btn-info{% elif a == '成人' %}btn-danger{% else %}btn-outline-secondary{% endif %}">
+          {{ a }}
+        </button>
+        {% endfor %}
+      </div>
+
+      <div class="d-flex flex-wrap gap-2 align-items-center pt-2 border-top">
+        <span class="small fw-semibold">② 一键批量分类：</span>
+        <select name="target_tag" class="form-select form-select-sm" style="width: auto; min-width: 150px;">
+          <option value="">-- 选择已有分类 --</option>
+          {% for t in all_tags %}
+          <option value="{{ t }}">{{ t }}</option>
+          {% endfor %}
+        </select>
+        <input type="text" name="new_tag_name" class="form-control form-control-sm" style="width: 180px;" placeholder="或输入新分类（如：恐怖悬疑）">
+        <select name="tag_mode" class="form-select form-select-sm" style="width: auto;">
+          <option value="replace">替换原分类</option>
+          <option value="append">追加分类</option>
+        </select>
+        <button type="submit" formaction="{{ url_for('booksets.audience_manager_batch_tag') }}" class="btn btn-primary btn-sm">
+          <i class="bi bi-tags"></i> 一键批量分类
+        </button>
+      </div>
     </div>
 
     <div class="table-responsive">

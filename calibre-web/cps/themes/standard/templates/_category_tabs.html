@@ -1,3 +1,23 @@
+{% if not is_kids_mode and cat_bar_endpoint %}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+  <span class="small text-muted fw-semibold"><i class="bi bi-funnel me-1"></i>馆藏视角：</span>
+  <div class="btn-group btn-group-sm" role="group">
+    <a href="{{ url_for(cat_bar_endpoint, aud_scope='all') }}"
+       class="btn {% if aud_scope == 'all' or not aud_scope %}btn-dark{% else %}btn-outline-secondary{% endif %}">
+      全部馆藏
+    </a>
+    <a href="{{ url_for(cat_bar_endpoint, aud_scope='adult') }}"
+       class="btn {% if aud_scope == 'adult' %}btn-danger{% else %}btn-outline-danger{% endif %}">
+      非儿童 / 成人
+    </a>
+    <a href="{{ url_for(cat_bar_endpoint, aud_scope='kids') }}"
+       class="btn {% if aud_scope == 'kids' %}btn-success{% else %}btn-outline-success{% endif %}">
+      儿童馆书籍
+    </a>
+  </div>
+</div>
+{% endif %}
+
 {% if cat_bar and cat_bar.groups %}
 <div class="molly-cat-bar card p-2 mb-3">
   <div class="d-flex flex-wrap align-items-center gap-1">
