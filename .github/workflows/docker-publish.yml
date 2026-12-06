@@ -37,6 +37,6 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/calibre-web-molly:latest
+            ghcr.io/zhimo-li/calibre-web-molly:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max

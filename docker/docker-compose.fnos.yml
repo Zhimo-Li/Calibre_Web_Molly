@@ -1,0 +1,33 @@
+services:
+  # 主馆 / 成人全量馆 + 管理端（端口 8083）
+  molly-main:
+    image: ghcr.io/zhimo-li/calibre-web-molly:latest
+    container_name: calibre-web-molly-main
+    restart: unless-stopped
+    ports:
+      - "8083:8083"
+    environment:
+      - TZ=Asia/Shanghai
+      - AUDIENCE_PORTAL_MODE=main
+      - COOKIE_PREFIX=molly_main_
+    volumes:
+      # 请替换为你的飞牛 NAS 实际存储卷路径
+      - /vol1/1000/docker/calibre_web_molly/config:/config
+      - /vol1/1000/ebooks_calibre:/books
+
+  # 儿童专属馆（端口 8084，强制仅展示「儿童」与「全年龄」，只读防误改）
+  molly-kids:
+    image: ghcr.io/zhimo-li/calibre-web-molly:latest
+    container_name: calibre-web-molly-kids
+    restart: unless-stopped
+    ports:
+      - "8084:8083"
+    environment:
+      - TZ=Asia/Shanghai
+      - AUDIENCE_PORTAL_MODE=kids
+      - COOKIE_PREFIX=molly_kids_
+    volumes:
+      - /vol1/1000/docker/calibre_web_molly/config:/config
+      - /vol1/1000/ebooks_calibre:/books:ro
+    depends_on:
+      - molly-main
