@@ -145,3 +145,97 @@ def get_book_display_title(book, calibre_db_session=None) -> str:
         return full
     except Exception:
         return base
+
+
+_COVER_PALETTES = [
+    ("#1e3a5f", "#2c5282", "#e2e8f0"),  # Deep Navy
+    ("#1b4332", "#2d6a4f", "#d8f3dc"),  # Forest Green
+    ("#5c1f2e", "#802b40", "#fde2e4"),  # Burgundy
+    ("#2b4c59", "#3d6e80", "#e0fbfc"),  # Slate Teal
+    ("#5a3e1b", "#7f5539", "#faedcd"),  # Warm Ochre
+    ("#3c2a4d", "#5a3d73", "#ede7f6"),  # Plum
+    ("#2d3748", "#4a5568", "#edf2f7"),  # Charcoal
+    ("#6b3426", "#9c4a35", "#fbe9e7"),  # Terracotta
+]
+
+
+def _wrap_cover_text(text: str, max_units: float = 11.0, max_lines: int = 4) -> list:
+    """Wrap CJK/Latin text cleanly by visual width (CJK=1.0, ASCII=0.55)."""
+    text = (text or "").strip()
+    if not text:
+        return ["未命名书籍"]
+    lines = []
+    cur = []
+    units = 0.0
+    for ch in text:
+        w = 0.55 if ord(ch) < 128 else 1.0
+        if units + w > max_units and cur:
+            lines.append("".join(cur).strip())
+            cur = [ch]
+            units = w
+            if len(lines) >= max_lines:
+                break
+        else:
+            cur.append(ch)
+            units += w
+    if len(lines) < max_lines and cur:
+        lines.append("".join(cur).strip())
+    if len(lines) == max_lines and sum(len(x) for x in lines) < len(text):
+        lines[-1] = lines[-1][:-1] + "…"
+    return lines
+
+
+def render_svg_cover_response(title: str, author: str = "", seed_id: int = 0, label: str = ""):
+    """Generate a clean, editorial SVG book cover response when cover.jpg is absent."""
+    from html import escape
+    from flask import Response
+
+    bg1, bg2, accent = _COVER_PALETTES[abs(int(seed_id or 0)) % len(_COVER_PALETTES)]
+    lines = _wrap_cover_text(title, max_units=10.5, max_lines=4)
+    font_size = 28 if len(lines) <= 2 else (24 if len(lines) == 3 else 21)
+    line_height = int(font_size * 1.45)
+    start_y = 195 - ((len(lines) - 1) * line_height) // 2
+
+    title_svg = "\n".join(
+        f'  <text x="165" y="{start_y + i * line_height}" text-anchor="middle" '
+        f'fill="#ffffff" font-size="{font_size}" font-weight="600" '
+        f'font-family="PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">{escape(line)}</text>'
+        for i, line in enumerate(lines)
+    )
+
+    author_str = (author or "").strip()
+    if len(author_str) > 18:
+        author_str = author_str[:17] + "…"
+    author_svg = (
+        f'  <text x="165" y="388" text-anchor="middle" fill="{accent}" font-size="16" '
+        f'font-family="PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">{escape(author_str)}</text>'
+        if author_str
+        else ""
+    )
+
+    label_svg = (
+        f'  <text x="165" y="70" text-anchor="middle" fill="{accent}" font-size="13" opacity="0.85" '
+        f'letter-spacing="2" font-family="PingFang SC, Microsoft YaHei, sans-serif">{escape(label)}</text>'
+        if label
+        else ""
+    )
+
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450" viewBox="0 0 300 450">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="{bg1}"/>
+      <stop offset="100%" stop-color="{bg2}"/>
+    </linearGradient>
+  </defs>
+  <rect width="300" height="450" fill="url(#bg)"/>
+  <rect x="0" y="0" width="22" height="450" fill="#000000" opacity="0.22"/>
+  <line x1="22" y1="0" x2="22" y2="450" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1"/>
+  <rect x="38" y="32" width="236" height="386" rx="4" fill="none" stroke="{accent}" stroke-opacity="0.35" stroke-width="1.2"/>
+{label_svg}
+{title_svg}
+  <line x1="115" y1="352" x2="215" y2="352" stroke="{accent}" stroke-opacity="0.45" stroke-width="1"/>
+{author_svg}
+</svg>'''
+    resp = Response(svg, mimetype="image/svg+xml")
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp

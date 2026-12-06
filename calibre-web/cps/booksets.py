@@ -395,13 +395,24 @@ def get_bookset_cover(set_id):
         except Exception:
             pass
 
-    # 3. Fallback to first member book cover
+    # 3. Fallback to first member book that actually has a real cover.jpg
     if bs.items:
-        return get_book_cover(bs.items[0].book_id)
+        member_ids = [i.book_id for i in bs.items]
+        book_with_cover = (
+            calibre_db.session.query(db.Books)
+            .filter(db.Books.id.in_(member_ids), db.Books.has_cover == 1)
+            .first()
+        )
+        if book_with_cover is not None:
+            return get_book_cover(book_with_cover.id)
 
-    return send_from_directory(
-        os.path.join(os.path.dirname(__file__), "static"),
-        "generic_cover.jpg",
+    # 4. Generate a clean SVG cover with the book set's own title and author
+    from .molly_portal import render_svg_cover_response
+    return render_svg_cover_response(
+        title=bs.name,
+        author=bs.author or "",
+        seed_id=bs.id + 10000,
+        label=f"套书 · 共 {len(bs.items)} 册",
     )
 
 

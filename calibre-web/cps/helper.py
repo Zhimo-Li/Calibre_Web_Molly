@@ -734,7 +734,15 @@ def delete_book(book, calibrepath, book_format):
         return delete_book_file(book, calibrepath, book_format)
 
 
-def get_cover_on_failure():
+def get_cover_on_failure(book=None):
+    if book is not None:
+        try:
+            from .molly_portal import get_book_display_title, render_svg_cover_response
+            title = get_book_display_title(book) or getattr(book, "title", "") or "未命名书籍"
+            authors = ", ".join(a.name for a in (getattr(book, "authors", None) or []))
+            return render_svg_cover_response(title=title, author=authors, seed_id=getattr(book, "id", 0))
+        except Exception as ex:
+            log.error("Failed rendering SVG fallback cover: %s", ex)
     try:
         return send_from_directory(_STATIC_DIR, "generic_cover.jpg")
     except PermissionError:
@@ -787,9 +795,9 @@ def get_book_cover_internal(book, resolution=None):
             if os.path.isfile(os.path.join(cover_file_path, "cover.jpg")):
                 return send_from_directory(cover_file_path, "cover.jpg")
             else:
-                return get_cover_on_failure()
+                return get_cover_on_failure(book)
     else:
-        return get_cover_on_failure()
+        return get_cover_on_failure(book)
 
 
 def get_book_cover_thumbnail(book, resolution):
