@@ -1,14 +1,17 @@
 {% extends theme("layout.html") %}
 {% block body %}
 <div class="container-fluid px-0">
-  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
     <h2 class="mb-0">
       <i class="bi bi-shield-check me-2"></i>批量分级与分类工作台
       <span class="badge bg-secondary fs-6 align-middle">共 {{ total }} 本</span>
     </h2>
-    <span class="text-muted small">
-      说明：儿童端口（8084）仅展示 <strong>儿童</strong> 与 <strong>全年龄</strong> 书籍；<strong>未分级</strong> 与 <strong>成人</strong> 仅主端口可见。
-    </span>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <button type="button" class="btn btn-outline-primary btn-sm" id="backfillDescBtn" onclick="startBackfillDescriptions()">
+        <i class="bi bi-file-earmark-text"></i> 从电子书补全缺失简介
+      </button>
+      <span id="backfillDescStatus" class="small text-muted"></span>
+    </div>
   </div>
 
   <form method="get" action="{{ url_for('booksets.audience_manager') }}" class="card p-3 mb-3">
@@ -210,6 +213,53 @@ function saveInlineTitle(bookId) {
   })
   .catch(function(err) {
     alert('请求失败：' + err);
+  });
+}
+
+var _backfillTimer = null;
+function pollBackfillStatus() {
+  fetch("{{ url_for('booksets.backfill_descriptions_status') }}")
+    .then(function(r) { return r.json(); })
+    .then(function(st) {
+      var el = document.getElementById('backfillDescStatus');
+      var btn = document.getElementById('backfillDescBtn');
+      if (st.error) {
+        el.textContent = '补全出错：' + st.error;
+        btn.disabled = false;
+        clearInterval(_backfillTimer);
+        _backfillTimer = null;
+      } else if (st.running) {
+        btn.disabled = true;
+        el.textContent = '正在扫描 ' + st.scanned + ' / ' + st.total + ' 本，已补全 ' + st.updated + ' 本简介...';
+      } else if (st.done) {
+        btn.disabled = false;
+        el.textContent = '完成！共扫描 ' + st.scanned + ' 本，成功补全 ' + st.updated + ' 本书籍简介（不覆盖已有简介）';
+        clearInterval(_backfillTimer);
+        _backfillTimer = null;
+      }
+    });
+}
+
+function startBackfillDescriptions() {
+  if (!confirm('将扫描所有暂无简介的 EPUB 书籍并提取内嵌简介写入 metadata.db（绝不覆盖已有简介），是否开始？')) return;
+  var csrf = document.querySelector('#workbenchBatchForm input[name="csrf_token"]').value;
+  var btn = document.getElementById('backfillDescBtn');
+  btn.disabled = true;
+  document.getElementById('backfillDescStatus').textContent = '正在启动后台扫描...';
+  fetch("{{ url_for('booksets.start_backfill_descriptions') }}", {
+    method: 'POST',
+    headers: { 'X-CSRFToken': csrf }
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(res) {
+    if (res.ok) {
+      if (_backfillTimer) clearInterval(_backfillTimer);
+      _backfillTimer = setInterval(pollBackfillStatus, 2000);
+      pollBackfillStatus();
+    } else {
+      btn.disabled = false;
+      alert('启动失败：' + (res.error || '未知错误'));
+    }
   });
 }
 </script>

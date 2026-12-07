@@ -6,6 +6,7 @@ for Calibre_Web_Molly.
 
 import json
 import os
+import threading
 import uuid
 from flask import (
     Blueprint,
@@ -908,3 +909,146 @@ def audience_manager_update_title():
         calibre_db.session.rollback()
         log.error("Inline title update failed for book %s: %s", book_id, ex)
         return jsonify({"ok": False, "error": str(ex)}), 500
+
+
+# ---------------------------------------------------------------------------
+# Background Job: Backfill missing EPUB descriptions into metadata.db
+# ---------------------------------------------------------------------------
+
+_BACKFILL_LOCK = threading.Lock()
+_BACKFILL_STATE = {
+    "running": False,
+    "scanned": 0,
+    "total": 0,
+    "updated": 0,
+    "done": False,
+    "error": "",
+}
+
+
+def _extract_epub_desc(epub_path: str) -> str:
+    import re
+    import zipfile
+    import xml.etree.ElementTree as ET
+    try:
+        with zipfile.ZipFile(epub_path, "r") as zf:
+            opf_path = None
+            try:
+                croot = ET.fromstring(zf.read("META-INF/container.xml"))
+                for elem in croot.iter():
+                    if elem.tag.endswith("rootfile") and elem.attrib.get("full-path"):
+                        opf_path = elem.attrib["full-path"]
+                        break
+            except Exception:
+                pass
+            if not opf_path or opf_path not in zf.namelist():
+                for name in zf.namelist():
+                    if name.lower().endswith(".opf"):
+                        opf_path = name
+                        break
+            if not opf_path:
+                return ""
+            root = ET.fromstring(zf.read(opf_path))
+            for elem in root.iter():
+                if elem.tag.lower().endswith("}description") or elem.tag.lower() == "description":
+                    text = "".join(elem.itertext()).strip()
+                    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+                    if len(text) >= 4:
+                        return text
+    except Exception:
+        return ""
+    return ""
+
+
+def _run_backfill_thread(lib_dir: str):
+    import sqlite3
+    try:
+        db_path = os.path.join(lib_dir, "metadata.db")
+        conn = sqlite3.connect(db_path, timeout=15.0)
+        conn.execute("PRAGMA busy_timeout = 10000")
+        cur = conn.cursor()
+        rows = cur.execute(
+            """
+            SELECT b.id, b.path, d.name, d.format
+            FROM books b
+            JOIN data d ON b.id = d.book
+            LEFT JOIN comments c ON b.id = c.book
+            WHERE UPPER(d.format) = 'EPUB'
+              AND (c.text IS NULL OR TRIM(c.text) = '')
+            ORDER BY b.id ASC
+            """
+        ).fetchall()
+
+        with _BACKFILL_LOCK:
+            _BACKFILL_STATE["total"] = len(rows)
+            _BACKFILL_STATE["scanned"] = 0
+            _BACKFILL_STATE["updated"] = 0
+
+        batch = []
+        scanned = 0
+        updated = 0
+        for bid, rel_path, file_name, fmt in rows:
+            scanned += 1
+            p = os.path.join(lib_dir, rel_path, f"{file_name}.{fmt.lower()}")
+            if not os.path.isfile(p):
+                alt = os.path.join(lib_dir, rel_path, f"{file_name}.{fmt.upper()}")
+                p = alt if os.path.isfile(alt) else ""
+            if p:
+                desc = _extract_epub_desc(p)
+                if desc:
+                    batch.append((bid, desc))
+                    updated += 1
+            if len(batch) >= 200:
+                cur.executemany("INSERT OR REPLACE INTO comments (book, text) VALUES (?, ?)", batch)
+                conn.commit()
+                batch.clear()
+            if scanned % 100 == 0:
+                with _BACKFILL_LOCK:
+                    _BACKFILL_STATE["scanned"] = scanned
+                    _BACKFILL_STATE["updated"] = updated
+
+        if batch:
+            cur.executemany("INSERT OR REPLACE INTO comments (book, text) VALUES (?, ?)", batch)
+            conn.commit()
+        conn.close()
+        with _BACKFILL_LOCK:
+            _BACKFILL_STATE["scanned"] = scanned
+            _BACKFILL_STATE["updated"] = updated
+            _BACKFILL_STATE["done"] = True
+            _BACKFILL_STATE["running"] = False
+    except Exception as ex:
+        log.error("Description backfill failed: %s", ex)
+        with _BACKFILL_LOCK:
+            _BACKFILL_STATE["error"] = str(ex)
+            _BACKFILL_STATE["running"] = False
+
+
+@booksets.route("/audience-manager/backfill-descriptions", methods=["POST"])
+@login_required_if_no_ano
+def start_backfill_descriptions():
+    _require_edit_permission()
+    lib_dir = config.config_calibre_dir
+    if not lib_dir or not os.path.isfile(os.path.join(lib_dir, "metadata.db")):
+        return jsonify({"ok": False, "error": "书库路径未配置"}), 400
+    with _BACKFILL_LOCK:
+        if _BACKFILL_STATE["running"]:
+            return jsonify({"ok": True, "state": dict(_BACKFILL_STATE)})
+        _BACKFILL_STATE.update({
+            "running": True,
+            "scanned": 0,
+            "total": 0,
+            "updated": 0,
+            "done": False,
+            "error": "",
+        })
+    t = threading.Thread(target=_run_backfill_thread, args=(lib_dir,), daemon=True)
+    t.start()
+    return jsonify({"ok": True, "state": dict(_BACKFILL_STATE)})
+
+
+@booksets.route("/audience-manager/backfill-status")
+@login_required_if_no_ano
+def backfill_descriptions_status():
+    _require_edit_permission()
+    with _BACKFILL_LOCK:
+        return jsonify(dict(_BACKFILL_STATE))
