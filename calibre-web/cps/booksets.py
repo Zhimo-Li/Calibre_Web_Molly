@@ -972,9 +972,7 @@ def _run_backfill_thread(lib_dir: str):
             SELECT b.id, b.path, d.name, d.format
             FROM books b
             JOIN data d ON b.id = d.book
-            LEFT JOIN comments c ON b.id = c.book
             WHERE UPPER(d.format) = 'EPUB'
-              AND (c.text IS NULL OR TRIM(c.text) = '')
             ORDER BY b.id ASC
             """
         ).fetchall()

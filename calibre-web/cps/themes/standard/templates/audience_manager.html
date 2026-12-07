@@ -8,7 +8,7 @@
     </h2>
     <div class="d-flex flex-wrap align-items-center gap-2">
       <button type="button" class="btn btn-outline-primary btn-sm" id="backfillDescBtn" onclick="startBackfillDescriptions()">
-        <i class="bi bi-file-earmark-text"></i> 从电子书补全缺失简介
+        <i class="bi bi-file-earmark-text"></i> 从电子书提取自带简介
       </button>
       <span id="backfillDescStatus" class="small text-muted"></span>
     </div>
@@ -233,7 +233,7 @@ function pollBackfillStatus() {
         el.textContent = '正在扫描 ' + st.scanned + ' / ' + st.total + ' 本，已补全 ' + st.updated + ' 本简介...';
       } else if (st.done) {
         btn.disabled = false;
-        el.textContent = '完成！共扫描 ' + st.scanned + ' 本，成功补全 ' + st.updated + ' 本书籍简介（不覆盖已有简介）';
+        el.textContent = '完成！共扫描 ' + st.scanned + ' 本 EPUB，已用自带简介更新 ' + st.updated + ' 本';
         clearInterval(_backfillTimer);
         _backfillTimer = null;
       }
@@ -241,7 +241,7 @@ function pollBackfillStatus() {
 }
 
 function startBackfillDescriptions() {
-  if (!confirm('将扫描所有暂无简介的 EPUB 书籍并提取内嵌简介写入 metadata.db（绝不覆盖已有简介），是否开始？')) return;
+  if (!confirm('将扫描全库所有 EPUB 书籍，提取电子书自带简介并写入 metadata.db（若某本 EPUB 无自带简介则保留原内容），是否开始？')) return;
   var csrf = document.querySelector('#workbenchBatchForm input[name="csrf_token"]').value;
   var btn = document.getElementById('backfillDescBtn');
   btn.disabled = true;

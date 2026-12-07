@@ -68,15 +68,13 @@ def run_backfill(
     conn.execute("PRAGMA busy_timeout = 10000")
     cur = conn.cursor()
 
-    # Select books without a non-empty description that have an EPUB format
+    # Select all EPUB books; whenever an EPUB has embedded <dc:description>, use it directly
     rows = cur.execute(
         """
         SELECT b.id, b.path, d.name, d.format
         FROM books b
         JOIN data d ON b.id = d.book
-        LEFT JOIN comments c ON b.id = c.book
         WHERE UPPER(d.format) = 'EPUB'
-          AND (c.text IS NULL OR TRIM(c.text) = '')
         ORDER BY b.id ASC
         """
     ).fetchall()
