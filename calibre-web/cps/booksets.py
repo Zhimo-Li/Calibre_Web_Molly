@@ -811,5 +811,100 @@ def audience_manager_batch_tag():
             calibre_db.session.rollback()
             log.error("Batch tag update failed: %s", ex)
             flash(f"批量分类失败：{ex}", category="error")
+    return redirect(request.referrer or url_for("booksets.audience_manager"))
+
+
+@booksets.route("/audience-manager/batch-bookset", methods=["POST"])
+@login_required_if_no_ano
+def audience_manager_batch_bookset():
+    _require_edit_permission()
+    raw_ids = request.form.getlist("book_ids")
+    book_ids = [int(x) for x in raw_ids if str(x).isdigit()]
+    new_set_name = (request.form.get("new_set_name") or "").strip()
+    target_set_id_raw = (request.form.get("target_set_id") or "").strip()
+
+    if not book_ids:
+        flash("请至少勾选一本书", category="error")
+        return redirect(request.referrer or url_for("booksets.audience_manager"))
+
+    if not new_set_name and not target_set_id_raw.isdigit():
+        flash("请选择已有套书，或输入新套书名称", category="error")
+        return redirect(request.referrer or url_for("booksets.audience_manager"))
+
+    try:
+        if new_set_name:
+            first_book = calibre_db.session.query(db.Books).filter(db.Books.id == book_ids[0]).first()
+            author_str = ", ".join(a.name for a in first_book.authors) if first_book and first_book.authors else ""
+            bs = ub.BookSet(name=new_set_name, author=author_str, description="", cover_path="")
+            ub.session.add(bs)
+            ub.session.flush()
+        else:
+            bs = ub.session.query(ub.BookSet).filter(ub.BookSet.id == int(target_set_id_raw)).first()
+            if not bs:
+                flash("所选套书不存在", category="error")
+                return redirect(request.referrer or url_for("booksets.audience_manager"))
+
+        max_order = (
+            ub.session.query(func.max(ub.BookSetItem.sort_order))
+            .filter(ub.BookSetItem.set_id == bs.id)
+            .scalar()
+            or 0
+        )
+        existing_in_target = {
+            r[0]
+            for r in ub.session.query(ub.BookSetItem.book_id)
+            .filter(ub.BookSetItem.set_id == bs.id)
+            .all()
+        }
+        added = 0
+        for bid in book_ids:
+            if bid in existing_in_target:
+                continue
+            # Remove from any previous set so a book stays cleanly in one set
+            ub.session.query(ub.BookSetItem).filter(ub.BookSetItem.book_id == bid).delete()
+            max_order += 1
+            ub.session.add(ub.BookSetItem(set_id=bs.id, book_id=bid, sort_order=max_order))
+            existing_in_target.add(bid)
+            added += 1
+
+        ub.session.commit()
+        flash(f"已将 {added} 本书加入套书《{bs.name}》", category="success")
+    except Exception as ex:
+        ub.session.rollback()
+        log.error("Batch bookset creation/assignment failed: %s", ex)
+        flash(f"组成套书失败：{ex}", category="error")
 
     return redirect(request.referrer or url_for("booksets.audience_manager"))
+
+
+@booksets.route("/audience-manager/api/update-title", methods=["POST"])
+@login_required_if_no_ano
+def audience_manager_update_title():
+    _require_edit_permission()
+    data = request.get_json(silent=True) or request.form
+    book_id_raw = str(data.get("book_id") or "").strip()
+    new_title = (data.get("title") or "").strip()
+    if not book_id_raw.isdigit() or not new_title:
+        return jsonify({"ok": False, "error": "书名不能为空"}), 400
+
+    book_id = int(book_id_raw)
+    try:
+        calibre_db.create_functions(config)
+        book = calibre_db.session.query(db.Books).filter(db.Books.id == book_id).first()
+        if not book:
+            return jsonify({"ok": False, "error": "书籍不存在"}), 404
+        book.title = new_title
+        book.sort = new_title
+        calibre_db.session.commit()
+        calibre_db.session.expire_all()
+        from .molly_portal import get_book_display_title
+        book = calibre_db.session.query(db.Books).filter(db.Books.id == book_id).first()
+        return jsonify({
+            "ok": True,
+            "title": book.title,
+            "full_title": get_book_display_title(book, calibre_db.session),
+        })
+    except Exception as ex:
+        calibre_db.session.rollback()
+        log.error("Inline title update failed for book %s: %s", book_id, ex)
+        return jsonify({"ok": False, "error": str(ex)}), 500
