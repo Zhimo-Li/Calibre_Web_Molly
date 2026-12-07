@@ -867,13 +867,8 @@ class CalibreDB:
     def fill_indexpage_with_archived_books(self, page, database, pagesize, db_filter, order, allow_show_archived,
                                            join_archive_read, config_read_column, *join):
         pagesize = pagesize or self.config.config_books_per_page
-        if current_user.show_detail_random():
-            random_query = self.generate_linked_query(config_read_column, database)
-            randm = (random_query.filter(self.common_filters(allow_show_archived))
-                     .order_by(func.random())
-                     .limit(self.config.config_random_books).all())
-        else:
-            randm = false()
+        # Random Discover section disabled for cleaner UI and faster queries on large libraries
+        randm = false()
         if join_archive_read:
             query = self.generate_linked_query(config_read_column, database)
         else:
